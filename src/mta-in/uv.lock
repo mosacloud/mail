@@ -464,6 +464,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiosmtpd" },
     { name = "httpx" },
+    { name = "idna" },
     { name = "prometheus-client" },
     { name = "pyjwt" },
 ]
@@ -489,6 +490,7 @@ requires-dist = [
     { name = "aiosmtpd", specifier = "==1.4.6" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = "==0.115.12" },
     { name = "httpx", specifier = "==0.28.1" },
+    { name = "idna", specifier = "==3.18" },
     { name = "prometheus-client", specifier = "==0.25.0" },
     { name = "pyjwt", specifier = "==2.13.0" },
     { name = "pylint", marker = "extra == 'dev'", specifier = "==3.3.4" },

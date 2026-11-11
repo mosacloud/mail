@@ -30,6 +30,7 @@ dependencies = [
     "PyJWT==2.13.0",
     "aiosmtpd==1.4.6",
     "httpx==0.28.1",
+    "idna==3.18",
     "prometheus-client==0.25.0",
 ]
 
