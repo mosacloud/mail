@@ -197,6 +197,19 @@ def compute_labels_and_flags(
     ):
         message_flags["is_unread"] = False
 
+    folders = [_clean_label(label) for label in imap_labels or []]
+    if any(folder.upper() == "INBOX" for folder in folders):
+        message_flags.setdefault("is_archived", False)
+    elif (
+        any(folder not in IMAP_READ_UNREAD_LABELS for folder in folders)
+        and not is_sender
+        and not any(
+            message_flags.get(flag)
+            for flag in ("is_sender", "is_draft", "is_trashed", "is_spam")
+        )
+    ):
+        message_flags["_filed"] = True
+
     return labels_to_add, message_flags
 
 
@@ -216,12 +229,17 @@ def handle_duplicate_message(
     # Extract flags handled via ThreadAccess (not Message fields)
     import_is_unread = message_flags.pop("is_unread", True)
     import_is_starred = message_flags.pop("_starred", False)
+    message_flags.pop("_filed", None)
 
-    for flag, value in message_flags.items():
-        if hasattr(existing_message, flag):
-            setattr(existing_message, flag, value)
-    if message_flags:
-        update_fields = list(message_flags.keys())
+    changed_flags = {
+        flag: value
+        for flag, value in message_flags.items()
+        if hasattr(existing_message, flag) and getattr(existing_message, flag) != value
+    }
+    for flag, value in changed_flags.items():
+        setattr(existing_message, flag, value)
+    if changed_flags:
+        update_fields = list(changed_flags)
         # Timestamps stay in lockstep with the booleans, as the flag endpoint
         # and the create path set them.
         if existing_message.is_trashed and existing_message.trashed_at is None:
@@ -230,7 +248,11 @@ def handle_duplicate_message(
         if existing_message.is_archived and existing_message.archived_at is None:
             existing_message.archived_at = timezone.now()
             update_fields.append("archived_at")
+        if not existing_message.is_archived and existing_message.archived_at:
+            existing_message.archived_at = None
+            update_fields.append("archived_at")
         existing_message.save(update_fields=update_fields)
+        existing_message.thread.update_stats()
 
     # Update ThreadAccess.starred_at if the duplicate is starred
     if not import_is_unread or import_is_starred:
