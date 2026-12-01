@@ -46,6 +46,7 @@ const sharp = require(
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const assetsDir = join(root, "assets");
+const scriptsDir = join(root, "scripts");
 const resDir = join(root, "android/app/src/main/res");
 
 // Single source of truth for the launch colors: they are baked into the splash
@@ -76,10 +77,6 @@ const COLORS = {
 const SCALE = {
   icon: 0.62,
   iconTile: 0.5,
-  // Chrome on Android shows only the middle two thirds of a maskable icon, in
-  // the launcher's mask: the mark must sit inside the 66dp safe circle of the
-  // 108dp layer, i.e. the same ~49dp the adaptive icon uses.
-  iconMaskable: 0.45,
   iconForeground: 0.68,
   splash: 0.16,
 };
@@ -391,12 +388,19 @@ log("Re-encoding the PWA icons as actual WebP…");
   const manifestPath = join(root, "public/manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 
+  // The PWA icons are not derived from the mark: they come from the brand set
+  // (favicon/icon-512.png and icon-maskable-512.png), kept in scripts/brand/ so
+  // a regeneration cannot bring back the bare envelope on white.
+  const brandIcon = readFileSync(join(scriptsDir, "brand/pwa-icon-512.png"));
+  const brandIconMaskable = readFileSync(join(scriptsDir, "brand/pwa-icon-maskable-512.png"));
+
   for (const icon of manifest.icons) {
     const path = join(root, "public", icon.src);
-    await write(path, await sharp(readFileSync(path)).webp({ quality: 90 }).toBuffer());
+    const size = Number.parseInt(icon.sizes, 10);
+    await write(path, await sharp(brandIcon).resize(size, size).webp({ quality: 90 }).toBuffer());
     icon.type = "image/webp";
-    // One image cannot be both: at the `any` size the mark would be clipped by
-    // the launcher mask, at the maskable size it would look lost elsewhere.
+    // One image cannot be both: the `any` tile has rounded corners, the
+    // maskable one is full-bleed for the launcher to crop.
     icon.purpose = "any";
   }
 
@@ -404,15 +408,7 @@ log("Re-encoding the PWA icons as actual WebP…");
     const src = `assets/icons/icon-maskable-${size}.webp`;
     await write(
       join(root, "public", src),
-      await sharp(
-        await compose(mark, {
-          size,
-          scale: SCALE.iconMaskable,
-          background: COLORS.iconBackground,
-        }),
-      )
-        .webp({ quality: 90 })
-        .toBuffer(),
+      await sharp(brandIconMaskable).resize(size, size).webp({ quality: 90 }).toBuffer(),
     );
     manifest.icons.push({ src, type: "image/webp", sizes: `${size}x${size}`, purpose: "maskable" });
   }
