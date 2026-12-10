@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -16,7 +17,7 @@ from openai import OpenAI
 
 logger = logging.getLogger(__name__)
 
-MAX_TEXT_LENGTH = 20000
+MAX_PARALLEL_CALLS = 4
 CACHE_TIMEOUT = 24 * 60 * 60
 PLACEHOLDER = re.compile(r"\{(types|message)\}")
 ANSWER = re.compile(r"\[[\d\s,]*\]")
@@ -38,15 +39,27 @@ def ai_connection(dlp_settings):
 
 
 def build_prompt(dlp_settings, info_types, text: str) -> str:
-    """Fill the prompt with the numbered AI descriptions and the draft."""
+    """Fill the prompt with the numbered AI descriptions and the text."""
     values = {
         "types": "\n".join(
             f"{number}. {info_type.name}: {info_type.ai_description}"
             for number, info_type in enumerate(info_types, 1)
         ),
-        "message": text[:MAX_TEXT_LENGTH],
+        "message": text,
     }
     return PLACEHOLDER.sub(lambda match: values[match.group(1)], dlp_settings.ai_prompt)
+
+
+def chunks(dlp_settings, text: str) -> list[str]:
+    """Split the text in chunks of the size of the DLP settings, each one
+    starting with the overlap at the end of the previous one, up to the
+    maximum number of chunks."""
+    step = dlp_settings.ai_chunk_size - dlp_settings.ai_chunk_overlap
+    starts = range(0, max(len(text), 1), step)
+    return [
+        text[start : start + dlp_settings.ai_chunk_size]
+        for start in starts[: dlp_settings.ai_max_chunks]
+    ]
 
 
 @dataclass
@@ -61,57 +74,71 @@ class Recognition:
     latency_ms: int | None = None
 
 
+def _ask(dlp_settings, connection, prompt: str) -> tuple[str, str, bool]:
+    """Return the answer of the AI to the prompt, the error when it fails, and
+    whether the answer came from the cache."""
+    base_url, model, api_key = connection
+    cache_key = (
+        "dlp-ai:"
+        + hashlib.sha256(json.dumps([base_url, model, prompt]).encode()).hexdigest()
+    )
+    response = cache.get(cache_key)
+    if response is not None:
+        return response, "", True
+    try:
+        completion = OpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            timeout=dlp_settings.ai_timeout,
+            max_retries=0,
+        ).chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0,
+        )
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        logger.warning("The AI could not check a draft", exc_info=True)
+        return "", f"{type(error).__name__}: {error}", False
+    response = completion.choices[0].message.content or ""
+    cache.set(cache_key, response, CACHE_TIMEOUT)
+    return response, "", False
+
+
 def recognize(dlp_settings, info_types, text: str) -> Recognition:
-    """Ask the AI which information types it recognizes in the text. It
-    recognizes none when it is disabled, fails or does not answer in time."""
+    """Ask the AI which information types it recognizes in the chunks of the
+    text, in parallel. It recognizes none when it is disabled, and a chunk
+    adds none when the AI fails or does not answer in time."""
     connection = ai_connection(dlp_settings)
     if not dlp_settings.ai_enabled or not connection or not info_types:
         return Recognition()
 
-    base_url, model, api_key = connection
-    recognition = Recognition(
-        model=model, prompt=build_prompt(dlp_settings, info_types, text)
-    )
-    cache_key = (
-        "dlp-ai:"
-        + hashlib.sha256(
-            json.dumps([base_url, model, recognition.prompt]).encode()
-        ).hexdigest()
-    )
-    recognition.response = cache.get(cache_key)
-    if recognition.response is None:
-        started = time.monotonic()
-        try:
-            completion = OpenAI(
-                base_url=base_url,
-                api_key=api_key,
-                timeout=dlp_settings.ai_timeout,
-                max_retries=0,
-            ).chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": recognition.prompt}],
-                temperature=0,
-            )
-            recognition.response = completion.choices[0].message.content or ""
-        except Exception as error:  # pylint: disable=broad-exception-caught
-            logger.warning("The AI could not check a draft", exc_info=True)
-            recognition.response = ""
-            recognition.error = f"{type(error).__name__}: {error}"
-            return recognition
-        finally:
-            recognition.latency_ms = round((time.monotonic() - started) * 1000)
-        cache.set(cache_key, recognition.response, CACHE_TIMEOUT)
-
-    answer = ANSWER.search(recognition.response)
-    numbers = (
-        {int(number) for number in re.findall(r"\d+", answer.group())}
-        if answer
-        else set()
-    )
-    recognition.info_types = [
-        info_type for number, info_type in enumerate(info_types, 1) if number in numbers
+    prompts = [
+        build_prompt(dlp_settings, info_types, chunk)
+        for chunk in chunks(dlp_settings, text)
     ]
-    return recognition
+    started = time.monotonic()
+    with ThreadPoolExecutor(MAX_PARALLEL_CALLS) as executor:
+        answers = list(
+            executor.map(lambda prompt: _ask(dlp_settings, connection, prompt), prompts)
+        )
+    numbers = set()
+    for response, _error, _cached in answers:
+        if answer := ANSWER.search(response):
+            numbers.update(int(number) for number in re.findall(r"\d+", answer.group()))
+    return Recognition(
+        info_types=[
+            info_type
+            for number, info_type in enumerate(info_types, 1)
+            if number in numbers
+        ],
+        model=connection[1],
+        prompt="\n\n".join(prompts),
+        response="\n".join(response for response, _error, _cached in answers),
+        error="\n".join(error for _response, error, _cached in answers if error),
+        latency_ms=None
+        if all(cached for _response, _error, cached in answers)
+        else round((time.monotonic() - started) * 1000),
+    )
 
 
 def transcribe(dlp_settings, image: bytes) -> str:

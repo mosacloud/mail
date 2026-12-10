@@ -213,6 +213,28 @@ class DlpSettings(BaseModel):
         help_text="In seconds. The pattern and keyword results are shown "
         "without the AI when it does not answer in time.",
     )
+    ai_chunk_size = models.PositiveIntegerField(
+        "chunk size",
+        default=20000,
+        help_text="In characters. The text of a draft and its attachments is "
+        "split in chunks of this size, which the AI checks in parallel.",
+    )
+    ai_chunk_overlap = models.PositiveIntegerField(
+        "chunk overlap",
+        default=1000,
+        help_text="In characters. Each chunk starts with the end of the previous "
+        "one, so that no sentence is checked cut in two.",
+    )
+    ai_max_chunks = models.PositiveIntegerField(
+        "maximum chunks",
+        default=10,
+        help_text="The AI does not check the text after this many chunks.",
+    )
+    ai_max_images = models.PositiveIntegerField(
+        "maximum images",
+        default=20,
+        help_text="The AI does not read the images after this many.",
+    )
     ai_prompt = models.TextField(
         "AI prompt",
         default=DEFAULT_AI_PROMPT,
@@ -242,17 +264,21 @@ class DlpSettings(BaseModel):
         return "DLP settings"
 
     def clean(self):
-        """Require both placeholders in the prompt."""
+        """Require both placeholders in the prompt, and chunks longer than
+        their overlap."""
         super().clean()
+        errors = {}
         missing = [
             placeholder
             for placeholder in ("{types}", "{message}")
             if placeholder not in self.ai_prompt
         ]
         if missing:
-            raise ValidationError(
-                {"ai_prompt": f"The prompt must contain {' and '.join(missing)}."}
-            )
+            errors["ai_prompt"] = f"The prompt must contain {' and '.join(missing)}."
+        if self.ai_chunk_overlap >= self.ai_chunk_size:
+            errors["ai_chunk_overlap"] = "The overlap must be smaller than the chunks."
+        if errors:
+            raise ValidationError(errors)
 
     @classmethod
     def load(cls):

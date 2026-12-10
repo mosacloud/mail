@@ -7,7 +7,6 @@ from PIL import Image
 
 from core import factories
 
-from dlp import attachments, detection
 from dlp.attachments import attachment_images
 from dlp.detection import draft_text
 from dlp.tests.test_attachments import make_pdf
@@ -50,7 +49,9 @@ def images_enabled(dlp_settings):
 
 def test_image_attachment():
     """An image attachment is given as a JPEG image."""
-    images = attachment_images(make_attachment("scan.png", make_image(), "image/png"))
+    images = attachment_images(
+        make_attachment("scan.png", make_image(), "image/png"), 5
+    )
 
     assert len(images) == 1
     assert images[0].startswith(b"\xff\xd8")
@@ -60,7 +61,7 @@ def test_large_image_scaled():
     """A large image is scaled down."""
     content = make_image("JPEG", (4000, 3000))
 
-    image = attachment_images(make_attachment("photo.jpg", content, "image/jpeg"))[0]
+    image = attachment_images(make_attachment("photo.jpg", content, "image/jpeg"), 5)[0]
 
     assert Image.open(io.BytesIO(image)).size == (1600, 1200)
 
@@ -70,7 +71,8 @@ def test_pdf_pages_with_images():
     pdf = make_image_pdf(pages=7)
 
     assert (
-        len(attachment_images(make_attachment("scan.pdf", pdf, "application/pdf"))) == 5
+        len(attachment_images(make_attachment("scan.pdf", pdf, "application/pdf"), 5))
+        == 5
     )
 
 
@@ -79,7 +81,8 @@ def test_pdf_text_pages_not_rendered():
     pdf = make_pdf("BSN 111222333")
 
     assert (
-        attachment_images(make_attachment("letter.pdf", pdf, "application/pdf")) == []
+        attachment_images(make_attachment("letter.pdf", pdf, "application/pdf"), 5)
+        == []
     )
 
 
@@ -89,7 +92,7 @@ def test_pdf_text_pages_not_rendered():
 )
 def test_no_images(name, content_type, content):
     """Other files and files that cannot be read give no images."""
-    assert attachment_images(make_attachment(name, content, content_type)) == []
+    assert attachment_images(make_attachment(name, content, content_type), 5) == []
 
 
 def test_draft_text_reads_images(images_enabled, ai_answer, make_draft):
@@ -119,10 +122,10 @@ def test_draft_text_images_cached(images_enabled, ai_answer, make_draft):
     client.return_value.chat.completions.create.assert_called_once()
 
 
-def test_draft_text_images_limited(images_enabled, ai_answer, make_draft, monkeypatch):
-    """No more images than the limit are read for a draft."""
-    monkeypatch.setattr(detection, "MAX_IMAGES", 2)
-    monkeypatch.setattr(attachments, "MAX_IMAGES", 2)
+def test_draft_text_images_limited(images_enabled, ai_answer, make_draft):
+    """No more images than the maximum of the DLP settings are read."""
+    images_enabled.ai_max_images = 2
+    images_enabled.save()
     message = make_draft("Zie bijlage")
     for size in ((10, 10), (20, 20), (30, 30)):
         make_attachment(f"{size[0]}.png", make_image(size=size), "image/png", message)

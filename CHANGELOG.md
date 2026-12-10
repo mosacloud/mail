@@ -35,6 +35,10 @@ and this project adheres to
 - Have the AI read the images in attachments, image files and PDF pages
   holding images, so that their text is checked too: a setting of the DLP
   settings, off by default
+- Split long drafts and attachments in chunks that the AI checks in
+  parallel, with the chunk size, overlap and maximum, and the maximum number
+  of images, in the DLP settings; the composer says it is scanning the
+  message
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

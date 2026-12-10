@@ -21,7 +21,6 @@ MAX_ATTACHMENT_SIZE = 20 * 1024 * 1024
 MAX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
 MAX_PDF_PAGES = 50
 MAX_TEXT_LENGTH = 200_000
-MAX_IMAGES = 5
 MAX_IMAGE_SIDE = 1600
 RENDER_SCALE = 2
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
@@ -139,12 +138,12 @@ def _jpeg(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def _pdf_images(content: bytes) -> list[bytes]:
-    """Render the PDF pages holding anything else than text, such as images,
-    drawings or patterns."""
+def _pdf_images(content: bytes, limit: int) -> list[bytes]:
+    """Render up to `limit` PDF pages holding anything else than text, such as
+    images, drawings or patterns."""
     images = []
     for page in pdfium.PdfDocument(content):
-        if len(images) == MAX_IMAGES:
+        if len(images) == limit:
             break
         if any(
             obj.type != pdfium_raw.FPDF_PAGEOBJ_TEXT
@@ -154,10 +153,10 @@ def _pdf_images(content: bytes) -> list[bytes]:
     return images
 
 
-def attachment_images(attachment: Attachment) -> list[bytes]:
-    """Return an image attachment, or the PDF pages holding images, as JPEG
-    images for the AI to read, nothing for other files or files that cannot
-    be read."""
+def attachment_images(attachment: Attachment, limit: int) -> list[bytes]:
+    """Return an image attachment, or up to `limit` PDF pages holding images,
+    as JPEG images for the AI to read, nothing for other files or files that
+    cannot be read."""
     blob = attachment.blob
     name = attachment.name.lower()
     content_type = (blob.content_type or "").lower()
@@ -165,7 +164,7 @@ def attachment_images(attachment: Attachment) -> list[bytes]:
         return []
     try:
         if content_type == "application/pdf" or name.endswith(".pdf"):
-            return _pdf_images(blob.get_content())
+            return _pdf_images(blob.get_content(), limit)
         if content_type.startswith("image/") or name.endswith(IMAGE_EXTENSIONS):
             return [_jpeg(Image.open(io.BytesIO(blob.get_content())))]
     except Exception:  # pylint: disable=broad-exception-caught

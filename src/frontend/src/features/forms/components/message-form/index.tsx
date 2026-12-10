@@ -1391,12 +1391,18 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
                     )}
                     </div>
                     <div className="form-footer__column">
-                    <DraftSaveStatus
-                        className="form-footer__save-time"
-                        savedAt={draft?.updated_at}
-                        isSaving={draftCreateMutation.isPending || draftUpdateMutation.isPending}
-                        now={currentTime}
-                    />
+                    {isCheckingSensitiveData ? (
+                        <span className="form-footer__save-time" role="status">
+                            {t("Scanning your message for sensitive data…")}
+                        </span>
+                    ) : (
+                        <DraftSaveStatus
+                            className="form-footer__save-time"
+                            savedAt={draft?.updated_at}
+                            isSaving={draftCreateMutation.isPending || draftUpdateMutation.isPending}
+                            now={currentTime}
+                        />
+                    )}
                     </div>
                 </footer>
             </form>

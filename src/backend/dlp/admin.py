@@ -51,16 +51,33 @@ class SensitiveInfoTypeAdmin(admin.ModelAdmin):
 class DlpSettingsAdmin(admin.ModelAdmin):
     """Admin class for the single DlpSettings row"""
 
-    fields = (
-        "ai_enabled",
-        "ai_images",
-        "ai_base_url",
-        "ai_model",
-        "ai_api_key",
-        "ai_timeout",
-        "ai_prompt",
-        "log_enabled",
-        "log_retention_days",
+    fieldsets = (
+        (
+            "AI",
+            {
+                "fields": (
+                    "ai_enabled",
+                    "ai_images",
+                    "ai_base_url",
+                    "ai_model",
+                    "ai_api_key",
+                    "ai_timeout",
+                    "ai_prompt",
+                )
+            },
+        ),
+        (
+            "Chunks and images",
+            {
+                "fields": (
+                    "ai_chunk_size",
+                    "ai_chunk_overlap",
+                    "ai_max_chunks",
+                    "ai_max_images",
+                )
+            },
+        ),
+        ("Log", {"fields": ("log_enabled", "log_retention_days")}),
     )
 
     def has_add_permission(self, request):

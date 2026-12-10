@@ -2,6 +2,7 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import cache, lru_cache
 from importlib import import_module
@@ -12,8 +13,8 @@ from django.utils import timezone
 from core.mda.inbound import check_local_recipients
 from core.models import Message
 
-from .ai import recognize, transcribe
-from .attachments import MAX_IMAGES, attachment_images, attachment_text
+from .ai import MAX_PARALLEL_CALLS, recognize, transcribe
+from .attachments import attachment_images, attachment_text
 from .models import Detection, DlpLog, DlpSettings, SensitiveInfoType
 
 HOTWORD_PROXIMITY = 300
@@ -157,18 +158,25 @@ def draft_text(message: Message, dlp_settings: DlpSettings | None = None) -> str
         if (text := attachment_text(attachment))
     ]
     if dlp_settings and dlp_settings.ai_images:
-        images = islice(
-            (
-                (attachment.name, image)
-                for attachment in attachments
-                for image in attachment_images(attachment)
-            ),
-            MAX_IMAGES,
+        limit = dlp_settings.ai_max_images
+        images = list(
+            islice(
+                (
+                    (attachment.name, image)
+                    for attachment in attachments
+                    for image in attachment_images(attachment, limit)
+                ),
+                limit,
+            )
         )
+        with ThreadPoolExecutor(MAX_PARALLEL_CALLS) as executor:
+            texts = list(
+                executor.map(lambda item: transcribe(dlp_settings, item[1]), images)
+            )
         parts += [
             f"\n\nImage in {name}:\n{text}"
-            for name, image in images
-            if (text := transcribe(dlp_settings, image))
+            for (name, _image), text in zip(images, texts, strict=True)
+            if text
         ]
     return f"{message.subject or ''}\n{body}{''.join(parts)}"
 

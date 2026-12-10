@@ -1,11 +1,13 @@
 """Tests for the AI recognition of sensitive information types."""
 # pylint: disable=redefined-outer-name
 
+from types import SimpleNamespace
+
 from django.core.exceptions import ValidationError
 
 import pytest
 
-from dlp.ai import ai_connection, build_prompt, recognize
+from dlp.ai import ai_connection, build_prompt, chunks, recognize
 from dlp.detection import find_sensitive_data
 from dlp.models import DlpSettings, SensitiveInfoType
 
@@ -149,3 +151,62 @@ def test_find_sensitive_data_with_ai(dlp_settings, ai_recognizes, make_draft):
         0
     ]["content"]
     assert "Dutch citizen service number" not in prompt
+
+
+def test_chunks():
+    """The text is split in overlapping chunks, up to the maximum."""
+    dlp_settings = DlpSettings(ai_chunk_size=10, ai_chunk_overlap=2, ai_max_chunks=3)
+
+    assert chunks(dlp_settings, "abcdefghijklmnopqrstuvwxyz") == [
+        "abcdefghij",
+        "ijklmnopqr",
+        "qrstuvwxyz",
+    ]
+    assert chunks(dlp_settings, "short") == ["short"]
+    assert chunks(dlp_settings, "") == [""]
+
+
+def test_recognize_chunks(dlp_settings, ai_answer):
+    """Each chunk is checked, and a type found in any of them counts."""
+    dlp_settings.ai_chunk_size = 100
+    dlp_settings.ai_chunk_overlap = 10
+    dlp_settings.save()
+    info_types = [
+        SensitiveInfoType(name="Medical", ai_description="Health of a person."),
+        SensitiveInfoType(name="Youth care", ai_description="Child protection."),
+    ]
+    text = "diabetes " + "x" * 200 + " ondertoezichtstelling"
+
+    with ai_answer("[]") as client:
+        client.return_value.chat.completions.create.side_effect = lambda **kwargs: (
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content="[1]"
+                            if "diabetes" in kwargs["messages"][0]["content"]
+                            else "[2]"
+                            if "ondertoezicht" in kwargs["messages"][0]["content"]
+                            else "[]"
+                        )
+                    )
+                ]
+            )
+        )
+        recognition = recognize(dlp_settings, info_types, text)
+
+    assert client.return_value.chat.completions.create.call_count == 3
+    assert [info_type.name for info_type in recognition.info_types] == [
+        "Medical",
+        "Youth care",
+    ]
+    assert recognition.prompt.count("diabetes") == 1
+
+
+def test_chunk_overlap_smaller_than_chunks():
+    """The overlap must be smaller than the chunks."""
+    dlp_settings = DlpSettings.load()
+    dlp_settings.ai_chunk_overlap = dlp_settings.ai_chunk_size
+
+    with pytest.raises(ValidationError, match="smaller than the chunks"):
+        dlp_settings.save()
