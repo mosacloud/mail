@@ -19,6 +19,9 @@ from core import models
 from core.enums import MessageDeliveryStatusChoices
 from core.utils import ThreadStatsUpdateDeferrer
 
+from dlp.detection import find_sensitive_data
+from dlp.models import DlpAction
+
 from .. import permissions, serializers
 
 # Allowed delivery status transitions
@@ -155,6 +158,45 @@ class MessageViewSet(
             headers=headers,
         )
         return resp
+
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name="SensitiveDataResponse",
+                fields={
+                    "info_types": inline_serializer(
+                        name="SensitiveInfoTypeFound",
+                        fields={
+                            "id": drf_serializers.UUIDField(),
+                            "name": drf_serializers.CharField(),
+                            "action": drf_serializers.ChoiceField(
+                                choices=DlpAction.choices
+                            ),
+                        },
+                        many=True,
+                    ),
+                    "external_recipients": drf_serializers.ListField(
+                        child=drf_serializers.CharField()
+                    ),
+                },
+            ),
+        },
+        request=None,
+        description=(
+            "List the recipients of a draft outside this instance and, when "
+            "there are any, the sensitive information types found in the draft "
+            "with the action each of them calls for. Run before sending."
+        ),
+    )
+    @action(detail=True, methods=["post"], url_path="sensitive-data")
+    def sensitive_data(self, request, *args, **kwargs):
+        """Check a draft for sensitive data before it leaves the instance."""
+        if not settings.FEATURE_SENSITIVE_DATA_DETECTION:
+            raise drf.exceptions.NotFound()
+        message = self.get_object()
+        if not message.is_draft:
+            raise drf.exceptions.ValidationError("Only drafts can be checked.")
+        return drf.response.Response(find_sensitive_data(message))
 
     @extend_schema(
         request={

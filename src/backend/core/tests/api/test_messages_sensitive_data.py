@@ -1,0 +1,104 @@
+"""Test checking a draft for sensitive data."""
+# pylint: disable=redefined-outer-name
+
+import json
+
+from django.urls import reverse
+
+import pytest
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from core import enums, factories
+
+pytestmark = pytest.mark.django_db
+
+BODY = [
+    {
+        "type": "paragraph",
+        "content": [{"type": "text", "text": "Please pay to NL91 ABNA 0417 1643 00"}],
+    }
+]
+
+
+@pytest.fixture(autouse=True)
+def feature_enabled(settings):
+    """Enable the sensitive data detection."""
+    settings.FEATURE_SENSITIVE_DATA_DETECTION = True
+
+
+@pytest.fixture
+def draft(thread, mailbox):
+    """Create a draft with an external recipient and an IBAN in its body."""
+    message = factories.MessageFactory(
+        thread=thread,
+        is_draft=True,
+        is_sender=True,
+        sender=factories.ContactFactory(email=str(mailbox), mailbox=mailbox),
+        draft_blob=factories.BlobFactory(content=json.dumps(BODY).encode()),
+    )
+    factories.MessageRecipientFactory(
+        message=message,
+        contact=factories.ContactFactory(email="partner@example.org", mailbox=mailbox),
+        type=enums.MessageRecipientTypeChoices.TO,
+    )
+    return message
+
+
+def url(message):
+    """Get the sensitive data url of a message."""
+    return reverse("messages-sensitive-data", kwargs={"id": message.id})
+
+
+def test_sensitive_data_found(draft, mailbox_access):
+    """The information types found in the draft and its external recipients are
+    listed."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    response = client.post(url(draft))
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [
+        (info_type["name"], info_type["action"])
+        for info_type in response.data["info_types"]
+    ] == [("IBAN", "warn")]
+    assert response.data["external_recipients"] == ["partner@example.org"]
+
+
+def test_sensitive_data_feature_disabled(draft, mailbox_access, settings):
+    """The endpoint does not exist when the feature is disabled."""
+    settings.FEATURE_SENSITIVE_DATA_DETECTION = False
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    assert client.post(url(draft)).status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_sensitive_data_sent_message(message, mailbox_access):
+    """Only drafts can be checked."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    assert client.post(url(message)).status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_sensitive_data_no_access(draft, other_user):
+    """A user without access to the draft cannot check it."""
+    client = APIClient()
+    client.force_authenticate(user=other_user)
+
+    assert client.post(url(draft)).status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_sensitive_data_anonymous(draft):
+    """An anonymous user cannot check a draft."""
+    assert APIClient().post(url(draft)).status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_sensitive_data_post_only(draft, mailbox_access):
+    """The check only runs before sending, through POST."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    assert client.get(url(draft)).status_code == status.HTTP_405_METHOD_NOT_ALLOWED

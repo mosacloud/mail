@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0 (v1.0)
  */
 
+export * from "./action_enum";
 export * from "./attachment";
 export * from "./blob_upload_create201";
 export * from "./blob_upload_create_body";
@@ -192,6 +193,8 @@ export * from "./send_create403";
 export * from "./send_create500";
 export * from "./send_message_request";
 export * from "./send_message_response";
+export * from "./sensitive_data_response";
+export * from "./sensitive_info_type_found";
 export * from "./source_enum";
 export * from "./status_enum";
 export * from "./storage_entitlement";

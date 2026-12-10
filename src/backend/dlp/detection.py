@@ -1,0 +1,167 @@
+"""Find sensitive data in a draft about to leave the instance."""
+
+import json
+import re
+from functools import cache, lru_cache
+from importlib import import_module
+
+from core.mda.inbound import check_local_recipients
+from core.models import Message
+
+from .models import Detection, SensitiveInfoType
+
+HOTWORD_PROXIMITY = 300
+SEPARATORS = re.compile(r"[\s./-]")
+BLANK_LINES = re.compile(r"\n\s*\n")
+TOKEN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9./-]*[A-Za-z0-9])?")
+GAP = re.compile(r"[ \t\u00a0]+")
+MAX_TOKENS = 9
+MAX_LENGTH = 40
+
+
+@cache
+def _validator(name: str):
+    module = import_module(f"stdnum.{name}")
+    compact = getattr(module, "compact", None)
+
+    def is_valid(value: str) -> bool:
+        # A validator padding a short number, as nl.bsn does with zeros, would
+        # turn any short run of digits into a candidate.
+        return module.is_valid(value) and (
+            compact is None or len(compact(value)) <= len(value)
+        )
+
+    return is_valid
+
+
+@lru_cache(maxsize=1024)
+def _keyword_pattern(keyword: str) -> re.Pattern:
+    return re.compile(rf"(?<!\w){re.escape(keyword)}(?!\w)", re.IGNORECASE)
+
+
+def _has_keyword(keywords, text: str) -> bool:
+    return any(_keyword_pattern(keyword).search(text) for keyword in keywords)
+
+
+def _passes(validators, candidate: str) -> bool:
+    """Tell whether the candidate, or its start up to a space, passes one of
+    the validators: a lenient pattern can run into the next word."""
+    ends = [len(candidate)] + [
+        space.start() for space in reversed(list(re.finditer(r"\s", candidate)))
+    ]
+    return any(
+        is_valid(SEPARATORS.sub("", candidate[:end]))
+        for end in ends
+        for is_valid in validators
+    )
+
+
+def _token_candidates(text: str):
+    """Yield the runs of digits and letters starting with a digit, joined up
+    to MAX_TOKENS groups apart by spaces, as (start, end, value)."""
+    tokens = list(TOKEN.finditer(text))
+    for index, first in enumerate(tokens):
+        if not any(char.isdigit() for char in first.group()):
+            continue
+        value = ""
+        previous = first
+        for token in tokens[index : index + MAX_TOKENS]:
+            if token is not first and not GAP.fullmatch(
+                text[previous.end() : token.start()]
+            ):
+                break
+            value += SEPARATORS.sub("", token.group())
+            if len(value) > MAX_LENGTH:
+                break
+            previous = token
+            yield first.start(), token.end(), value
+
+
+def _candidates(info_type: SensitiveInfoType, validators, text: str):
+    """Yield the candidates of a pattern type that pass its validators: the
+    matches of its pattern, or the tokens of the text when it has none."""
+    if info_type.pattern:
+        for match in re.finditer(info_type.pattern, text):
+            if not validators or _passes(validators, match.group()):
+                yield match.start(), match.end()
+        return
+    for start, end, value in _token_candidates(text):
+        if any(is_valid(value) for is_valid in validators):
+            yield start, end
+
+
+def contains_info_type(info_type: SensitiveInfoType, text: str) -> bool:
+    """Tell whether the text holds data of the sensitive information type."""
+    if info_type.detection == Detection.KEYWORDS:
+        return _has_keyword(info_type.keywords, text)
+
+    validators = [_validator(name) for name in info_type.validators]
+    for start, end in _candidates(info_type, validators, text):
+        nearby = text[max(0, start - HOTWORD_PROXIMITY) : end + HOTWORD_PROXIMITY]
+        if not info_type.hotwords or _has_keyword(info_type.hotwords, nearby):
+            return True
+    return False
+
+
+def _blocks_text(node, inline=False) -> str:
+    """Flatten the editor blocks of a draft body: inline content on one line,
+    blocks on their own lines, and the text of a quoted or forwarded message,
+    which leaves with the draft."""
+    if isinstance(node, list):
+        return ("" if inline else "\n").join(_blocks_text(item) for item in node)
+    if isinstance(node, dict):
+        if node.get("type") == "quoted-message":
+            return str((node.get("props") or {}).get("textBody", ""))
+        if isinstance(node.get("text"), str):
+            return node["text"]
+        return "\n".join(
+            _blocks_text(value, inline=key == "content")
+            for key, value in node.items()
+            if isinstance(value, (list, dict))
+        )
+    return ""
+
+
+def draft_text(message: Message) -> str:
+    """Return the subject and the body text of a draft."""
+    body = (
+        message.draft_blob.get_content().decode("utf-8", "replace")
+        if message.draft_blob
+        else ""
+    )
+    try:
+        blocks = json.loads(body)
+    except ValueError:
+        blocks = None
+    if isinstance(blocks, (list, dict)):
+        body = BLANK_LINES.sub("\n\n", _blocks_text(blocks)).strip()
+    return f"{message.subject or ''}\n{body}"
+
+
+def find_sensitive_data(message: Message) -> dict:
+    """Return the recipients of a draft outside the instance and, when there
+    are any, the active sensitive information types found in it, with the
+    action each of them calls for."""
+    recipients = list(
+        dict.fromkeys(message.recipients.values_list("contact__email", flat=True))
+    )
+    local_recipients = check_local_recipients(recipients)
+    external_recipients = [
+        email for email in recipients if email not in local_recipients
+    ]
+    if not external_recipients:
+        return {"info_types": [], "external_recipients": []}
+
+    text = draft_text(message)
+    found = [
+        info_type
+        for info_type in SensitiveInfoType.objects.filter(is_active=True)
+        if contains_info_type(info_type, text)
+    ]
+    return {
+        "info_types": [
+            {"id": info_type.id, "name": info_type.name, "action": info_type.action}
+            for info_type in found
+        ],
+        "external_recipients": external_recipients,
+    }

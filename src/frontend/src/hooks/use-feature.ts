@@ -10,6 +10,7 @@ export enum FEATURE_KEYS {
     MAILDOMAIN_MANAGE_TOTP = 'maildomain_manage_totp',
     THREAD_SPLIT = 'thread_split',
     THREAD_SNIPPET = 'thread_snippet',
+    SENSITIVE_DATA_DETECTION = 'sensitive_data_detection',
 }
 
 /**
@@ -41,6 +42,8 @@ export const useFeatureFlag = (featureKey: FEATURE_KEYS) => {
             return config.FEATURE_THREAD_SPLIT === true;
         case FEATURE_KEYS.THREAD_SNIPPET:
             return config.FEATURE_THREAD_SNIPPET === true;
+        case FEATURE_KEYS.SENSITIVE_DATA_DETECTION:
+            return config.FEATURE_SENSITIVE_DATA_DETECTION === true;
         default:
             throw new Error(`Unknown feature key: ${featureKey}`);
     }

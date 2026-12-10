@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- Warn in a dialog before a draft holding sensitive data is sent to
+  recipients outside the instance, behind `FEATURE_SENSITIVE_DATA_DETECTION`.
+  Sensitive information types, found as in DLP tools by checksum validators
+  that recognize their numbers in any notation or by a pattern, with
+  hotwords, or by keywords, are managed with their action in a new DLP
+  section of the Django admin, which starts with common European
+  identifiers. Quoted and forwarded messages are checked too.
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

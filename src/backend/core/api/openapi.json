@@ -323,6 +323,10 @@
                                             "type": "boolean",
                                             "readOnly": true
                                         },
+                                        "FEATURE_SENSITIVE_DATA_DETECTION": {
+                                            "type": "boolean",
+                                            "readOnly": true
+                                        },
                                         "FEATURE_MAILDOMAIN_MANAGE_TOTP": {
                                             "type": "boolean",
                                             "readOnly": true
@@ -501,6 +505,7 @@
                                         "FEATURE_MAILDOMAIN_MANAGE_ACCESSES",
                                         "FEATURE_THREAD_SPLIT",
                                         "FEATURE_THREAD_SNIPPET",
+                                        "FEATURE_SENSITIVE_DATA_DETECTION",
                                         "FEATURE_MAILDOMAIN_MANAGE_TOTP",
                                         "TRASHBIN_CUTOFF_DAYS",
                                         "MESSAGES_MANUAL_RETRY_MAX_AGE",
@@ -5878,6 +5883,44 @@
                 }
             }
         },
+        "/api/v1.0/messages/{id}/sensitive-data/": {
+            "post": {
+                "operationId": "messages_sensitive_data_create",
+                "description": "List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for. Run before sending.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "messages"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SensitiveDataResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1.0/placeholders/": {
             "get": {
                 "operationId": "placeholders_retrieve",
@@ -7905,6 +7948,13 @@
     },
     "components": {
         "schemas": {
+            "ActionEnum": {
+                "enum": [
+                    "warn"
+                ],
+                "type": "string",
+                "description": "* `warn` - Warn"
+            },
             "Attachment": {
                 "type": "object",
                 "description": "Serialize attachments.",
@@ -11211,6 +11261,47 @@
                 },
                 "required": [
                     "task_id"
+                ]
+            },
+            "SensitiveDataResponse": {
+                "type": "object",
+                "properties": {
+                    "info_types": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SensitiveInfoTypeFound"
+                        }
+                    },
+                    "external_recipients": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "required": [
+                    "external_recipients",
+                    "info_types"
+                ]
+            },
+            "SensitiveInfoTypeFound": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "action": {
+                        "$ref": "#/components/schemas/ActionEnum"
+                    }
+                },
+                "required": [
+                    "action",
+                    "id",
+                    "name"
                 ]
             },
             "SourceEnum": {

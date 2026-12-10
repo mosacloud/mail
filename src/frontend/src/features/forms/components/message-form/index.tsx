@@ -7,7 +7,7 @@ import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Attachment, DraftMessageRequestRequest, draftCreateResponse200, Mailbox, Message, sendCreateResponse200, Thread, useDraftCreate, useDraftUpdate2, useMessagesDestroy, useSendCreate, ThreadAccessRoleChoices } from "@/features/api/gen";
+import { Attachment, DraftMessageRequestRequest, draftCreateResponse200, Mailbox, Message, messagesSensitiveDataCreate, SensitiveDataResponse, sendCreateResponse200, Thread, useDraftCreate, useDraftUpdate2, useMessagesDestroy, useSendCreate, ThreadAccessRoleChoices } from "@/features/api/gen";
 import { MessageComposer, MessageComposerHandle, QuoteType } from "@/features/forms/components/message-composer";
 import { useMailboxContext } from "@/features/providers/mailbox";
 import MailHelper, { SUBJECT_MAX_LENGTH, UNICODE_EMAIL_REGEX } from "@/features/utils/mail-helper";
@@ -21,10 +21,12 @@ import { AttachmentBucket, AttachmentUploader } from "./attachment-uploader";
 import { DropZone } from "./dropzone";
 import { RhfContactComboBox } from "../react-hook-form/rhf-contact-combobox";
 import useAbility, { Abilities } from "@/hooks/use-ability";
+import { FEATURE_KEYS, useFeatureFlag } from "@/hooks/use-feature";
 import i18n from "@/features/i18n/initI18n";
 import { DropdownButton } from "@/features/ui/components/dropdown-button";
 import { PREFER_SEND_MODE_KEY, PreferSendMode } from "@/features/config/constants";
 import { DraftSaveStatus } from "./draft-save-status";
+import { SensitiveDataModal } from "./sensitive-data-modal";
 import { isFocusMoveWithinToolbar } from "@/features/blocknote/toolbar-focus";
 import { useUrlSearchParams } from "@/hooks/use-url-search-params";
 import { useConfig } from "@/features/providers/config";
@@ -154,6 +156,7 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
     const location = useLocation();
     const searchParams = useUrlSearchParams();
     const config = useConfig();
+    const isSensitiveDataDetectionEnabled = useFeatureFlag(FEATURE_KEYS.SENSITIVE_DATA_DETECTION);
     const modals = useModals();
     const composerRef = useRef<MessageComposerHandle>(null);
     const footerRef = useRef<HTMLElement>(null);
@@ -205,6 +208,8 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
     // running while the user hesitates.
     const isConfirmingSendRef = useRef(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isCheckingSensitiveData, setIsCheckingSensitiveData] = useState(false);
+    const [sensitiveDataDialog, setSensitiveDataDialog] = useState<{ result: SensitiveDataResponse; decide: (sendAnyway: boolean) => void }>();
     const [isTransferringSender, setIsTransferringSender] = useState(false);
     // Synchronous mirror of `isTransferringSender` for handleSubmit: the send
     // CTAs living outside the form (mobile sheet header) cannot see the
@@ -473,6 +478,40 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
             );
         }
         return warnings;
+    };
+
+    // The check reads the saved draft. A failing check does not hold the
+    // message back.
+    const checkSensitiveData = async (): Promise<SensitiveDataResponse | undefined> => {
+        if (!isSensitiveDataDetectionEnabled) return undefined;
+        setIsCheckingSensitiveData(true);
+        try {
+            await saveDraftPromiseRef.current;
+            const messageId = await saveDraftInner(true);
+            if (!messageId) return undefined;
+            return (await messagesSensitiveDataCreate(messageId)).data;
+        } catch (error) {
+            console.warn("Error in the sensitive data check:", error);
+            return undefined;
+        } finally {
+            setIsCheckingSensitiveData(false);
+        }
+    };
+
+    // Whether the sender goes on with the send: asked in a dialog when the
+    // draft holds sensitive data.
+    const confirmSensitiveData = async (): Promise<boolean> => {
+        const result = await checkSensitiveData();
+        if (!result?.info_types.length) return true;
+        return new Promise((resolve) => {
+            setSensitiveDataDialog({
+                result,
+                decide: (sendAnyway) => {
+                    setSensitiveDataDialog(undefined);
+                    resolve(sendAnyway);
+                },
+            });
+        });
     };
 
     const messageMutation = useSendCreate({
@@ -956,6 +995,15 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
             }
         }
 
+        // The sensitive data check only saves the draft: declining leaves it
+        // as it is.
+        isConfirmingSendRef.current = true;
+        try {
+            if (!(await confirmSensitiveData())) return;
+        } finally {
+            isConfirmingSendRef.current = false;
+        }
+
         setIsSubmitting(true);
         // Block autosave for the whole send: the ref also guards
         // startAutoSave against the re-arms performed by saveDraftInner's
@@ -1110,8 +1158,8 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
         <span className="form-footer__send">
             <DropdownButton
                 variant="primary"
-                disabled={!canSendMessages || isSubmittingMessage || showRecipientLimitWarning || isUploadingAttachments || isDeletingDraft || isTransferringSender}
-                icon={isSubmittingMessage ? <Spinner size="sm" /> : undefined}
+                disabled={!canSendMessages || isSubmittingMessage || isCheckingSensitiveData || showRecipientLimitWarning || isUploadingAttachments || isDeletingDraft || isTransferringSender}
+                icon={isSubmittingMessage || isCheckingSensitiveData ? <Spinner size="sm" /> : undefined}
                 type="submit"
                 dropdownOptions={[
                     ...(mode !== 'new' ? [{
@@ -1348,6 +1396,10 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
                     </div>
                 </footer>
             </form>
+            <SensitiveDataModal
+                result={sensitiveDataDialog?.result}
+                onDecide={(sendAnyway) => sensitiveDataDialog?.decide(sendAnyway)}
+            />
         </FormProvider>
     );
 });

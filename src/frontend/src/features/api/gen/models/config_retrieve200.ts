@@ -42,6 +42,7 @@ export type ConfigRetrieve200 = {
   readonly FEATURE_MAILDOMAIN_MANAGE_ACCESSES: boolean;
   readonly FEATURE_THREAD_SPLIT: boolean;
   readonly FEATURE_THREAD_SNIPPET: boolean;
+  readonly FEATURE_SENSITIVE_DATA_DETECTION: boolean;
   readonly FEATURE_MAILDOMAIN_MANAGE_TOTP: boolean;
   /** Number of days after which trashed and spam messages are permanently and automatically deleted. */
   readonly TRASHBIN_CUTOFF_DAYS: number;

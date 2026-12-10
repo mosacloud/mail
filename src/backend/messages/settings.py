@@ -1017,6 +1017,7 @@ class Base(Configuration):
     # Django applications from the highest priority to the lowest
     INSTALLED_APPS = [
         "core",
+        "dlp",
         "drf_spectacular",
         # Third party apps
         "corsheaders",
@@ -1510,6 +1511,13 @@ class Base(Configuration):
     # feature never ships a half-populated or wrong-looking list.
     FEATURE_THREAD_SNIPPET = values.BooleanValue(
         default=False, environ_name="FEATURE_THREAD_SNIPPET", environ_prefix=None
+    )
+    # Asks for confirmation before a draft holding sensitive data, of the
+    # types managed in the DLP section of the Django admin, leaves the instance.
+    FEATURE_SENSITIVE_DATA_DETECTION = values.BooleanValue(
+        default=False,
+        environ_name="FEATURE_SENSITIVE_DATA_DETECTION",
+        environ_prefix=None,
     )
 
     # Mandatory TOTP admin column. When True, the mailbox admin DataGrid shows

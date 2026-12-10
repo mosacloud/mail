@@ -45,6 +45,7 @@ import type {
   SendCreate500,
   SendMessageRequest,
   SendMessageResponse,
+  SensitiveDataResponse,
 } from ".././models";
 
 import { fetchAPI } from "../../fetch-api";
@@ -1603,6 +1604,107 @@ export function useMessagesEmlRetrieve<
   return query;
 }
 
+/**
+ * List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for. Run before sending.
+ */
+export type messagesSensitiveDataCreateResponse200 = {
+  data: SensitiveDataResponse;
+  status: 200;
+};
+
+export type messagesSensitiveDataCreateResponseSuccess =
+  messagesSensitiveDataCreateResponse200 & {
+    headers: Headers;
+  };
+export type messagesSensitiveDataCreateResponse =
+  messagesSensitiveDataCreateResponseSuccess;
+
+export const getMessagesSensitiveDataCreateUrl = (id: string) => {
+  return `/api/v1.0/messages/${id}/sensitive-data/`;
+};
+
+export const messagesSensitiveDataCreate = async (
+  id: string,
+  options?: RequestInit,
+): Promise<messagesSensitiveDataCreateResponse> => {
+  return fetchAPI<messagesSensitiveDataCreateResponse>(
+    getMessagesSensitiveDataCreateUrl(id),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getMessagesSensitiveDataCreateMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof messagesSensitiveDataCreate>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof fetchAPI>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof messagesSensitiveDataCreate>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["messagesSensitiveDataCreate"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof messagesSensitiveDataCreate>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return messagesSensitiveDataCreate(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MessagesSensitiveDataCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof messagesSensitiveDataCreate>>
+>;
+
+export type MessagesSensitiveDataCreateMutationError = ErrorType<unknown>;
+
+export const useMessagesSensitiveDataCreate = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof messagesSensitiveDataCreate>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof fetchAPI>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof messagesSensitiveDataCreate>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationOptions =
+    getMessagesSensitiveDataCreateMutationOptions(options);
+
+  return useMutation(mutationOptions, queryClient);
+};
 /**
  * 
     Send a previously created draft message.
