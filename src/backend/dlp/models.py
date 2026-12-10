@@ -186,6 +186,13 @@ class DlpSettings(BaseModel):
         help_text="Send the drafts with recipients outside the instance to the "
         "AI, for the types found by an AI classifier.",
     )
+    ai_images = models.BooleanField(
+        "AI reads images",
+        default=False,
+        help_text="Have the AI read the image attachments and the PDF pages "
+        "holding images, so that their text is checked too. The model must "
+        "accept images.",
+    )
     ai_base_url = models.URLField(
         "AI base URL",
         blank=True,

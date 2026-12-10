@@ -5,14 +5,15 @@ import re
 from datetime import timedelta
 from functools import cache, lru_cache
 from importlib import import_module
+from itertools import islice
 
 from django.utils import timezone
 
 from core.mda.inbound import check_local_recipients
 from core.models import Message
 
-from .ai import recognize
-from .attachments import attachment_text
+from .ai import recognize, transcribe
+from .attachments import MAX_IMAGES, attachment_images, attachment_text
 from .models import Detection, DlpLog, DlpSettings, SensitiveInfoType
 
 HOTWORD_PROXIMITY = 300
@@ -134,9 +135,10 @@ def _blocks_text(node, inline=False) -> str:
     return ""
 
 
-def draft_text(message: Message) -> str:
+def draft_text(message: Message, dlp_settings: DlpSettings | None = None) -> str:
     """Return the subject, the body text and the text of the attachments of a
-    draft."""
+    draft, with the images of its attachments as read by the AI when the DLP
+    settings let it."""
     body = (
         message.draft_blob.get_content().decode("utf-8", "replace")
         if message.draft_blob
@@ -148,12 +150,27 @@ def draft_text(message: Message) -> str:
         blocks = None
     if isinstance(blocks, (list, dict)):
         body = BLANK_LINES.sub("\n\n", _blocks_text(blocks)).strip()
-    attachments = [
+    attachments = list(message.attachments.select_related("blob"))
+    parts = [
         f"\n\nAttachment {attachment.name}:\n{text}"
-        for attachment in message.attachments.select_related("blob")
+        for attachment in attachments
         if (text := attachment_text(attachment))
     ]
-    return f"{message.subject or ''}\n{body}{''.join(attachments)}"
+    if dlp_settings and dlp_settings.ai_images:
+        images = islice(
+            (
+                (attachment.name, image)
+                for attachment in attachments
+                for image in attachment_images(attachment)
+            ),
+            MAX_IMAGES,
+        )
+        parts += [
+            f"\n\nImage in {name}:\n{text}"
+            for name, image in images
+            if (text := transcribe(dlp_settings, image))
+        ]
+    return f"{message.subject or ''}\n{body}{''.join(parts)}"
 
 
 def _log(dlp_settings, message, text, found, recognition) -> None:
@@ -199,14 +216,14 @@ def find_sensitive_data(message: Message) -> dict:
     if not external_recipients:
         return {"info_types": [], "external_recipients": []}
 
-    text = draft_text(message)
+    dlp_settings = DlpSettings.load()
+    text = draft_text(message, dlp_settings)
     info_types = list(SensitiveInfoType.objects.filter(is_active=True))
     found = [
         info_type
         for info_type in info_types
         if info_type.detection != Detection.AI and contains_info_type(info_type, text)
     ]
-    dlp_settings = DlpSettings.load()
     recognition = recognize(
         dlp_settings,
         [info_type for info_type in info_types if info_type.detection == Detection.AI],

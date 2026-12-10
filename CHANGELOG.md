@@ -32,6 +32,9 @@ and this project adheres to
   as the organization's own IBAN, as with exclusion rules in DLP tools
 - Look for sensitive data in the attachments of a draft too: text, HTML,
   Office, OpenDocument and PDF files with a text layer
+- Have the AI read the images in attachments, image files and PDF pages
+  holding images, so that their text is checked too: a setting of the DLP
+  settings, off by default
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

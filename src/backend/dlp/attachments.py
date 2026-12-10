@@ -1,4 +1,5 @@
-"""Extract the text of draft attachments to look for sensitive data in it."""
+"""Extract the text and the images of draft attachments to look for sensitive
+data in them."""
 
 import io
 import logging
@@ -6,7 +7,10 @@ import re
 import zipfile
 from html.parser import HTMLParser
 
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_raw
 from defusedxml import ElementTree
+from PIL import Image
 from pypdf import PdfReader
 
 from core.models import Attachment
@@ -17,6 +21,10 @@ MAX_ATTACHMENT_SIZE = 20 * 1024 * 1024
 MAX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024
 MAX_PDF_PAGES = 50
 MAX_TEXT_LENGTH = 200_000
+MAX_IMAGES = 5
+MAX_IMAGE_SIDE = 1600
+RENDER_SCALE = 2
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 OFFICE_EXTENSIONS = (
     ".docx",
@@ -121,3 +129,45 @@ def attachment_text(attachment: Attachment) -> str:
     except Exception:  # pylint: disable=broad-exception-caught
         logger.warning("Could not read an attachment of a draft", exc_info=True)
         return ""
+
+
+def _jpeg(image: Image.Image) -> bytes:
+    image = image.convert("RGB")
+    image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", quality=85)
+    return buffer.getvalue()
+
+
+def _pdf_images(content: bytes) -> list[bytes]:
+    """Render the PDF pages holding anything else than text, such as images,
+    drawings or patterns."""
+    images = []
+    for page in pdfium.PdfDocument(content):
+        if len(images) == MAX_IMAGES:
+            break
+        if any(
+            obj.type != pdfium_raw.FPDF_PAGEOBJ_TEXT
+            for obj in page.get_objects(max_depth=2)
+        ):
+            images.append(_jpeg(page.render(scale=RENDER_SCALE).to_pil()))
+    return images
+
+
+def attachment_images(attachment: Attachment) -> list[bytes]:
+    """Return an image attachment, or the PDF pages holding images, as JPEG
+    images for the AI to read, nothing for other files or files that cannot
+    be read."""
+    blob = attachment.blob
+    name = attachment.name.lower()
+    content_type = (blob.content_type or "").lower()
+    if blob.size > MAX_ATTACHMENT_SIZE:
+        return []
+    try:
+        if content_type == "application/pdf" or name.endswith(".pdf"):
+            return _pdf_images(blob.get_content())
+        if content_type.startswith("image/") or name.endswith(IMAGE_EXTENSIONS):
+            return [_jpeg(Image.open(io.BytesIO(blob.get_content())))]
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.warning("Could not read the images of an attachment", exc_info=True)
+    return []

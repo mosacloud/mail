@@ -53,6 +53,7 @@ class DlpSettingsAdmin(admin.ModelAdmin):
 
     fields = (
         "ai_enabled",
+        "ai_images",
         "ai_base_url",
         "ai_model",
         "ai_api_key",

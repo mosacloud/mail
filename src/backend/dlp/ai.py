@@ -1,5 +1,7 @@
-"""Recognize sensitive information types with an OpenAI-compatible model."""
+"""Recognize sensitive information types, and read images, with an
+OpenAI-compatible model."""
 
+import base64
 import hashlib
 import json
 import logging
@@ -18,6 +20,11 @@ MAX_TEXT_LENGTH = 20000
 CACHE_TIMEOUT = 24 * 60 * 60
 PLACEHOLDER = re.compile(r"\{(types|message)\}")
 ANSWER = re.compile(r"\[[\d\s,]*\]")
+TRANSCRIBE_PROMPT = (
+    "Transcribe all the text in this image. Then describe any chart, table, "
+    "form or photo in one sentence, with its numbers. Answer with the "
+    "transcription and the description only."
+)
 
 
 def ai_connection(dlp_settings):
@@ -105,3 +112,47 @@ def recognize(dlp_settings, info_types, text: str) -> Recognition:
         info_type for number, info_type in enumerate(info_types, 1) if number in numbers
     ]
     return recognition
+
+
+def transcribe(dlp_settings, image: bytes) -> str:
+    """Return the text and a description of a JPEG image as read by the AI,
+    nothing when reading images is disabled or the AI fails."""
+    connection = ai_connection(dlp_settings)
+    if not (dlp_settings.ai_enabled and dlp_settings.ai_images and connection):
+        return ""
+
+    base_url, model, api_key = connection
+    cache_key = "dlp-ai-image:" + hashlib.sha256(model.encode() + image).hexdigest()
+    text = cache.get(cache_key)
+    if text is None:
+        try:
+            completion = OpenAI(
+                base_url=base_url,
+                api_key=api_key,
+                timeout=dlp_settings.ai_timeout,
+                max_retries=0,
+            ).chat.completions.create(
+                model=model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": TRANSCRIBE_PROMPT},
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": "data:image/jpeg;base64,"
+                                    + base64.b64encode(image).decode()
+                                },
+                            },
+                        ],
+                    }
+                ],
+                temperature=0,
+            )
+            text = completion.choices[0].message.content or ""
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("The AI could not read an image", exc_info=True)
+            return ""
+        cache.set(cache_key, text, CACHE_TIMEOUT)
+    return text
