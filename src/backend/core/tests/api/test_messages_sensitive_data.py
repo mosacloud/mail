@@ -138,3 +138,52 @@ def test_sensitive_data_post_only(draft, mailbox_access):
     client.force_authenticate(user=mailbox_access.user)
 
     assert client.get(url(draft)).status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+
+def decision_url(message):
+    """Get the url recording the sender's choice for a message."""
+    return reverse("messages-sensitive-data-decision", kwargs={"id": message.id})
+
+
+@pytest.mark.usefixtures("ai_enabled")
+def test_sensitive_data_decision(draft, mailbox_access):
+    """The sender's choice in the dialog is recorded in the log."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+    client.post(url(draft))
+
+    response = client.post(decision_url(draft), {"decision": "send_anyway"})
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert DlpLog.objects.get().decision == DlpLog.Decision.SEND_ANYWAY
+
+
+def test_sensitive_data_decision_without_log(draft, mailbox_access):
+    """Without the log, the choice is accepted and not kept."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    response = client.post(decision_url(draft), {"decision": "edit"})
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert not DlpLog.objects.exists()
+
+
+def test_sensitive_data_decision_unknown(draft, mailbox_access):
+    """An unknown choice is refused."""
+    client = APIClient()
+    client.force_authenticate(user=mailbox_access.user)
+
+    response = client.post(decision_url(draft), {"decision": "block"})
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_sensitive_data_decision_no_access(draft, other_user):
+    """A user without access to the draft cannot record a choice."""
+    client = APIClient()
+    client.force_authenticate(user=other_user)
+
+    response = client.post(decision_url(draft), {"decision": "edit"})
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND

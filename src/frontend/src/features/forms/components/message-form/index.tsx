@@ -7,7 +7,7 @@ import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Attachment, DraftMessageRequestRequest, draftCreateResponse200, Mailbox, Message, messagesSensitiveDataCreate, SensitiveDataResponse, sendCreateResponse200, Thread, useDraftCreate, useDraftUpdate2, useMessagesDestroy, useSendCreate, ThreadAccessRoleChoices } from "@/features/api/gen";
+import { Attachment, DecisionEnum, DraftMessageRequestRequest, draftCreateResponse200, Mailbox, Message, messagesSensitiveDataCreate, messagesSensitiveDataDecisionCreate, SensitiveDataResponse, sendCreateResponse200, Thread, useDraftCreate, useDraftUpdate2, useMessagesDestroy, useSendCreate, ThreadAccessRoleChoices } from "@/features/api/gen";
 import { MessageComposer, MessageComposerHandle, QuoteType } from "@/features/forms/components/message-composer";
 import { useMailboxContext } from "@/features/providers/mailbox";
 import MailHelper, { SUBJECT_MAX_LENGTH, UNICODE_EMAIL_REGEX } from "@/features/utils/mail-helper";
@@ -482,14 +482,14 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
 
     // The check reads the saved draft. A failing check does not hold the
     // message back.
-    const checkSensitiveData = async (): Promise<SensitiveDataResponse | undefined> => {
+    const checkSensitiveData = async (): Promise<{ messageId: string; result: SensitiveDataResponse } | undefined> => {
         if (!isSensitiveDataDetectionEnabled) return undefined;
         setIsCheckingSensitiveData(true);
         try {
             await saveDraftPromiseRef.current;
             const messageId = await saveDraftInner(true);
             if (!messageId) return undefined;
-            return (await messagesSensitiveDataCreate(messageId)).data;
+            return { messageId, result: (await messagesSensitiveDataCreate(messageId)).data };
         } catch (error) {
             console.warn("Error in the sensitive data check:", error);
             return undefined;
@@ -499,19 +499,23 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
     };
 
     // Whether the sender goes on with the send: asked in a dialog when the
-    // draft holds sensitive data.
+    // draft holds sensitive data. The choice is recorded without waiting.
     const confirmSensitiveData = async (): Promise<boolean> => {
-        const result = await checkSensitiveData();
-        if (!result?.info_types.length) return true;
-        return new Promise((resolve) => {
+        const check = await checkSensitiveData();
+        if (!check?.result.info_types.length) return true;
+        const sendAnyway = await new Promise<boolean>((resolve) => {
             setSensitiveDataDialog({
-                result,
-                decide: (sendAnyway) => {
+                result: check.result,
+                decide: (choice) => {
                     setSensitiveDataDialog(undefined);
-                    resolve(sendAnyway);
+                    resolve(choice);
                 },
             });
         });
+        messagesSensitiveDataDecisionCreate(check.messageId, {
+            decision: sendAnyway ? DecisionEnum.send_anyway : DecisionEnum.edit,
+        }).catch((error) => console.warn("Error while recording the sensitive data decision:", error));
+        return sendAnyway;
     };
 
     const messageMutation = useSendCreate({

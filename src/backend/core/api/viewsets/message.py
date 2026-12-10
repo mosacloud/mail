@@ -19,8 +19,8 @@ from core import models
 from core.enums import MessageDeliveryStatusChoices
 from core.utils import ThreadStatsUpdateDeferrer
 
-from dlp.detection import find_sensitive_data
-from dlp.models import DlpAction
+from dlp.detection import find_sensitive_data, record_decision
+from dlp.models import DlpAction, DlpLog
 
 from .. import permissions, serializers
 
@@ -197,6 +197,31 @@ class MessageViewSet(
         if not message.is_draft:
             raise drf.exceptions.ValidationError("Only drafts can be checked.")
         return drf.response.Response(find_sensitive_data(message))
+
+    @extend_schema(
+        request=inline_serializer(
+            name="SensitiveDataDecision",
+            fields={
+                "decision": drf_serializers.ChoiceField(choices=DlpLog.Decision.choices)
+            },
+        ),
+        responses={204: None},
+        description=(
+            "Record what the sender chose in the sensitive data warning dialog, "
+            "in the DLP log when it is enabled."
+        ),
+    )
+    @action(detail=True, methods=["post"], url_path="sensitive-data/decision")
+    def sensitive_data_decision(self, request, *args, **kwargs):
+        """Record the sender's choice in the sensitive data warning dialog."""
+        if not settings.FEATURE_SENSITIVE_DATA_DETECTION:
+            raise drf.exceptions.NotFound()
+        message = self.get_object()
+        decision = request.data.get("decision")
+        if decision not in DlpLog.Decision.values:
+            raise drf.exceptions.ValidationError({"decision": "Unknown decision."})
+        record_decision(message, decision)
+        return drf.response.Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         request={

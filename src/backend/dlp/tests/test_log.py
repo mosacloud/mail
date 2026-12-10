@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 
 from core import factories
 
-from dlp.detection import find_sensitive_data
+from dlp.detection import find_sensitive_data, record_decision
 from dlp.models import DlpLog
 
 pytestmark = pytest.mark.django_db
@@ -139,3 +139,21 @@ def test_log_keeps_newer_draft_version(log_enabled, ai_answer, make_draft):
         find_sensitive_data(message)
 
     assert DlpLog.objects.get().text == "Verwijzing\nBSN 111222333"
+
+
+def test_log_decision(log_enabled, ai_answer, make_draft):
+    """The sender's choice in the dialog is kept with the entry, also when the
+    edited draft is checked again."""
+    message = make_draft("BSN 111222333")
+    with ai_answer("[]"):
+        find_sensitive_data(message)
+
+    record_decision(message, DlpLog.Decision.EDIT)
+    message.draft_blob = factories.BlobFactory(content=b"Hello")
+    message.save()
+    with ai_answer("[]"):
+        find_sensitive_data(message)
+
+    entry = DlpLog.objects.get()
+    assert entry.action == DlpLog.Action.NONE
+    assert entry.decision == DlpLog.Decision.EDIT

@@ -253,6 +253,12 @@ class DlpLog(BaseModel):
         NONE = "none", "Nothing found"
         WARN = "warn", "Warned"
 
+    class Decision(models.TextChoices):
+        """What the sender chose in the warning dialog."""
+
+        SEND_ANYWAY = "send_anyway", "Sent anyway"
+        EDIT = "edit", "Edited message"
+
     class Assessment(models.TextChoices):
         """How a reviewer judges the result."""
 
@@ -268,6 +274,9 @@ class DlpLog(BaseModel):
         related_name="+",
     )
     action = models.CharField("action", max_length=16, choices=Action.choices)
+    decision = models.CharField(
+        "decision", max_length=16, choices=Decision.choices, blank=True
+    )
     draft_updated_at = models.DateTimeField("draft version", null=True, blank=True)
     text = models.TextField("text", blank=True)
     info_types = ArrayField(

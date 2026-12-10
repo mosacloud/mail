@@ -26,6 +26,8 @@ and this project adheres to
   the AI prompt and answer, to review and fine-tune the detection: entries
   can be assessed and exported as JSON lines. Off by default, with a
   retention period.
+- Keep the sender's choice in the sensitive data dialog, sent anyway or
+  edited, with the DLP log entry of the draft
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

@@ -5921,6 +5921,52 @@
                 }
             }
         },
+        "/api/v1.0/messages/{id}/sensitive-data/decision/": {
+            "post": {
+                "operationId": "messages_sensitive_data_decision_create",
+                "description": "Record what the sender chose in the sensitive data warning dialog, in the DLP log when it is enabled.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "id",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "description": "primary key for the record as UUID"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "messages"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SensitiveDataDecisionRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SensitiveDataDecisionRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No response body"
+                    }
+                }
+            }
+        },
         "/api/v1.0/placeholders/": {
             "get": {
                 "operationId": "placeholders_retrieve",
@@ -8519,6 +8565,14 @@
                     "type",
                     "value"
                 ]
+            },
+            "DecisionEnum": {
+                "enum": [
+                    "send_anyway",
+                    "edit"
+                ],
+                "type": "string",
+                "description": "* `send_anyway` - Sent anyway\n* `edit` - Edited message"
             },
             "DeliveryStatusUpdateResponse": {
                 "type": "object",
@@ -11261,6 +11315,17 @@
                 },
                 "required": [
                     "task_id"
+                ]
+            },
+            "SensitiveDataDecisionRequest": {
+                "type": "object",
+                "properties": {
+                    "decision": {
+                        "$ref": "#/components/schemas/DecisionEnum"
+                    }
+                },
+                "required": [
+                    "decision"
                 ]
             },
             "SensitiveDataResponse": {

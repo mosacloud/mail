@@ -76,17 +76,19 @@ class DlpLogAdmin(admin.ModelAdmin):
     list_display = (
         "updated_at",
         "action",
+        "decision",
         "info_types",
         "ai_info_types",
         "ai_model",
         "ai_latency_ms",
         "assessment",
     )
-    list_filter = ("action", "assessment", "ai_model")
+    list_filter = ("action", "decision", "assessment", "ai_model")
     fields = (
         "updated_at",
         "message",
         "action",
+        "decision",
         "info_types",
         "ai_info_types",
         "assessment",
@@ -114,6 +116,7 @@ class DlpLogAdmin(admin.ModelAdmin):
                 {
                     "updated_at": entry.updated_at.isoformat(),
                     "action": entry.action,
+                    "decision": entry.decision,
                     "text": entry.text,
                     "info_types": entry.info_types,
                     "ai_info_types": entry.ai_info_types,

@@ -208,3 +208,9 @@ def find_sensitive_data(message: Message) -> dict:
         ],
         "external_recipients": external_recipients,
     }
+
+
+def record_decision(message: Message, decision: str) -> None:
+    """Keep what the sender chose in the warning dialog with the log entry of
+    the draft, when there is one."""
+    DlpLog.objects.filter(message=message).update(decision=decision)

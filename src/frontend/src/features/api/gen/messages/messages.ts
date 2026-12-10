@@ -45,6 +45,7 @@ import type {
   SendCreate500,
   SendMessageRequest,
   SendMessageResponse,
+  SensitiveDataDecisionRequest,
   SensitiveDataResponse,
 } from ".././models";
 
@@ -1702,6 +1703,112 @@ export const useMessagesSensitiveDataCreate = <
 > => {
   const mutationOptions =
     getMessagesSensitiveDataCreateMutationOptions(options);
+
+  return useMutation(mutationOptions, queryClient);
+};
+/**
+ * Record what the sender chose in the sensitive data warning dialog, in the DLP log when it is enabled.
+ */
+export type messagesSensitiveDataDecisionCreateResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type messagesSensitiveDataDecisionCreateResponseSuccess =
+  messagesSensitiveDataDecisionCreateResponse204 & {
+    headers: Headers;
+  };
+export type messagesSensitiveDataDecisionCreateResponse =
+  messagesSensitiveDataDecisionCreateResponseSuccess;
+
+export const getMessagesSensitiveDataDecisionCreateUrl = (id: string) => {
+  return `/api/v1.0/messages/${id}/sensitive-data/decision/`;
+};
+
+export const messagesSensitiveDataDecisionCreate = async (
+  id: string,
+  sensitiveDataDecisionRequest: SensitiveDataDecisionRequest,
+  options?: RequestInit,
+): Promise<messagesSensitiveDataDecisionCreateResponse> => {
+  return fetchAPI<messagesSensitiveDataDecisionCreateResponse>(
+    getMessagesSensitiveDataDecisionCreateUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(sensitiveDataDecisionRequest),
+    },
+  );
+};
+
+export const getMessagesSensitiveDataDecisionCreateMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>,
+    TError,
+    { id: string; data: SensitiveDataDecisionRequest },
+    TContext
+  >;
+  request?: SecondParameter<typeof fetchAPI>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>,
+  TError,
+  { id: string; data: SensitiveDataDecisionRequest },
+  TContext
+> => {
+  const mutationKey = ["messagesSensitiveDataDecisionCreate"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>,
+    { id: string; data: SensitiveDataDecisionRequest }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return messagesSensitiveDataDecisionCreate(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MessagesSensitiveDataDecisionCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>
+>;
+export type MessagesSensitiveDataDecisionCreateMutationBody =
+  SensitiveDataDecisionRequest;
+export type MessagesSensitiveDataDecisionCreateMutationError =
+  ErrorType<unknown>;
+
+export const useMessagesSensitiveDataDecisionCreate = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>,
+      TError,
+      { id: string; data: SensitiveDataDecisionRequest },
+      TContext
+    >;
+    request?: SecondParameter<typeof fetchAPI>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof messagesSensitiveDataDecisionCreate>>,
+  TError,
+  { id: string; data: SensitiveDataDecisionRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getMessagesSensitiveDataDecisionCreateMutationOptions(options);
 
   return useMutation(mutationOptions, queryClient);
 };
