@@ -12,6 +12,7 @@ from core.mda.inbound import check_local_recipients
 from core.models import Message
 
 from .ai import recognize
+from .attachments import attachment_text
 from .models import Detection, DlpLog, DlpSettings, SensitiveInfoType
 
 HOTWORD_PROXIMITY = 300
@@ -134,7 +135,8 @@ def _blocks_text(node, inline=False) -> str:
 
 
 def draft_text(message: Message) -> str:
-    """Return the subject and the body text of a draft."""
+    """Return the subject, the body text and the text of the attachments of a
+    draft."""
     body = (
         message.draft_blob.get_content().decode("utf-8", "replace")
         if message.draft_blob
@@ -146,7 +148,12 @@ def draft_text(message: Message) -> str:
         blocks = None
     if isinstance(blocks, (list, dict)):
         body = BLANK_LINES.sub("\n\n", _blocks_text(blocks)).strip()
-    return f"{message.subject or ''}\n{body}"
+    attachments = [
+        f"\n\nAttachment {attachment.name}:\n{text}"
+        for attachment in message.attachments.select_related("blob")
+        if (text := attachment_text(attachment))
+    ]
+    return f"{message.subject or ''}\n{body}{''.join(attachments)}"
 
 
 def _log(dlp_settings, message, text, found, recognition) -> None:
