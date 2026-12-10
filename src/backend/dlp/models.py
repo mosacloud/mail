@@ -7,6 +7,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from encrypted_fields.fields import EncryptedTextField
 from stdnum.util import get_number_modules
 
 from core.models import BaseModel
@@ -34,11 +35,13 @@ class Detection(models.TextChoices):
 
     PATTERN = "pattern", "Pattern"
     KEYWORDS = "keywords", "Keywords"
+    AI = "ai", "AI classifier"
 
 
 DETECTION_FIELDS = {
     Detection.PATTERN: ("pattern", "validators", "hotwords"),
     Detection.KEYWORDS: ("keywords",),
+    Detection.AI: ("ai_description",),
 }
 
 
@@ -51,8 +54,8 @@ class DlpAction(models.TextChoices):
 class SensitiveInfoType(BaseModel):
     """A kind of sensitive data the composer warns about when a draft holding
     it goes outside the instance. As in DLP tools, it is found by a pattern
-    whose candidates pass a checksum, with a hotword nearby, or by a list of
-    keywords."""
+    whose candidates pass a checksum, with a hotword nearby, by a list of
+    keywords, or by an AI classifier from its description."""
 
     name = models.CharField(
         "name",
@@ -95,6 +98,12 @@ class SensitiveInfoType(BaseModel):
         blank=True,
         help_text="Comma-separated. Any of them is a match, as a whole word "
         "regardless of case.",
+    )
+    ai_description = models.TextField(
+        "description",
+        blank=True,
+        help_text="What the AI classifier recognizes, e.g. information about "
+        "the health of a person. Used when the AI is enabled in the DLP settings.",
     )
     action = models.CharField(
         "action",
@@ -142,3 +151,82 @@ class SensitiveInfoType(BaseModel):
                 raise ValidationError(
                     {"pattern": f"Invalid regular expression: {error}"}
                 ) from error
+
+
+DEFAULT_AI_PROMPT = """You check an email for sensitive data before it is sent \
+outside the organization.
+
+Sensitive data types:
+{types}
+
+Email:
+\"\"\"
+{message}
+\"\"\"
+
+Answer with a JSON array of the numbers of the types this email contains, \
+e.g. [1, 3], or [] when it contains none. Answer with the array only."""
+
+
+class DlpSettings(BaseModel):
+    """The settings of the sensitive data detection, a single row."""
+
+    ai_enabled = models.BooleanField(
+        "AI enabled",
+        default=False,
+        help_text="Send the drafts with recipients outside the instance to the "
+        "AI, for the types found by an AI classifier.",
+    )
+    ai_base_url = models.URLField(
+        "AI base URL",
+        blank=True,
+        help_text="OpenAI-compatible API. Leave empty to use AI_BASE_URL.",
+    )
+    ai_model = models.CharField(
+        "AI model",
+        max_length=255,
+        blank=True,
+        help_text="Leave empty to use AI_MODEL.",
+    )
+    ai_api_key = EncryptedTextField(
+        "AI API key", blank=True, null=True, help_text="Leave empty to use AI_API_KEY."
+    )
+    ai_timeout = models.PositiveIntegerField(
+        "AI timeout",
+        default=10,
+        help_text="In seconds. The pattern and keyword results are shown "
+        "without the AI when it does not answer in time.",
+    )
+    ai_prompt = models.TextField(
+        "AI prompt",
+        default=DEFAULT_AI_PROMPT,
+        help_text="{types} is replaced by the numbered names and descriptions "
+        "of the AI classifier types, {message} by the subject and body of the "
+        "draft.",
+    )
+
+    class Meta:
+        db_table = "messages_dlp_settings"
+        verbose_name = "settings"
+        verbose_name_plural = "settings"
+
+    def __str__(self):
+        return "DLP settings"
+
+    def clean(self):
+        """Require both placeholders in the prompt."""
+        super().clean()
+        missing = [
+            placeholder
+            for placeholder in ("{types}", "{message}")
+            if placeholder not in self.ai_prompt
+        ]
+        if missing:
+            raise ValidationError(
+                {"ai_prompt": f"The prompt must contain {' and '.join(missing)}."}
+            )
+
+    @classmethod
+    def load(cls):
+        """Return the settings, with their defaults when none are saved."""
+        return cls.objects.first() or cls()

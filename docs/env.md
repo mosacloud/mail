@@ -560,7 +560,7 @@ without redeploying the frontend (the flag is pulled from
 | `FEATURE_THREAD_SPLIT` | `True` | Enables "split thread" feature. When `False`, the split API action returns 404 and the frontend hides the menu entry. | Optional |
 | `FEATURE_THREAD_SNIPPET` | `False` | Shows a preview line of the latest message under each subject in the thread list. Snippets are a backfilled field: enable once `python manage.py backfill_thread_snippets` has rebuilt the backlog, otherwise the list shows empty (or stale) previews. | Optional |
 | `FEATURE_MAILDOMAIN_MANAGE_TOTP` | `False` | Enables the "Mandatory 2FA" (TOTP) toggle for mail domains. Requires the Keycloak identity-provider settings and `KEYCLOAK_TOTP_ROLE_ID`. | Optional |
-| `FEATURE_SENSITIVE_DATA_DETECTION` | `False` | Asks for confirmation before a draft holding sensitive data, such as an IBAN or a national identification number, is sent outside the instance. The sensitive information types (a pattern, checksums, keywords and an action) are managed in the DLP section of the Django admin. | Optional |
+| `FEATURE_SENSITIVE_DATA_DETECTION` | `False` | Asks for confirmation before a draft holding sensitive data, such as an IBAN or a national identification number, is sent outside the instance. The sensitive information types (a pattern, checksums, keywords and an action) are managed in the DLP section of the Django admin, as is the optional AI recognition, whose connection falls back to the `AI_*` variables. | Optional |
 
 ### Business Logic
 

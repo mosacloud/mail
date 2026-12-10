@@ -8,7 +8,8 @@ from importlib import import_module
 from core.mda.inbound import check_local_recipients
 from core.models import Message
 
-from .models import Detection, SensitiveInfoType
+from .ai import recognize
+from .models import Detection, DlpSettings, SensitiveInfoType
 
 HOTWORD_PROXIMITY = 300
 SEPARATORS = re.compile(r"[\s./-]")
@@ -153,15 +154,21 @@ def find_sensitive_data(message: Message) -> dict:
         return {"info_types": [], "external_recipients": []}
 
     text = draft_text(message)
+    info_types = list(SensitiveInfoType.objects.filter(is_active=True))
     found = [
         info_type
-        for info_type in SensitiveInfoType.objects.filter(is_active=True)
-        if contains_info_type(info_type, text)
+        for info_type in info_types
+        if info_type.detection != Detection.AI and contains_info_type(info_type, text)
     ]
+    found += recognize(
+        DlpSettings.load(),
+        [info_type for info_type in info_types if info_type.detection == Detection.AI],
+        text,
+    ).info_types
     return {
         "info_types": [
             {"id": info_type.id, "name": info_type.name, "action": info_type.action}
-            for info_type in found
+            for info_type in sorted(found, key=lambda info_type: info_type.name)
         ],
         "external_recipients": external_recipients,
     }

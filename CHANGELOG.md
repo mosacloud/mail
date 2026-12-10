@@ -17,6 +17,11 @@ and this project adheres to
   hotwords, or by keywords, are managed with their action in a new DLP
   section of the Django admin, which starts with common European
   identifiers. Quoted and forwarded messages are checked too.
+- Recognize sensitive data with an AI classifier, such as medical information
+  or youth care: a sensitive information type can be found by the AI from its
+  description, and the DLP settings of the Django admin hold the prompt and
+  the AI connection, which falls back to `AI_BASE_URL`, `AI_MODEL` and
+  `AI_API_KEY`. Off by default.
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

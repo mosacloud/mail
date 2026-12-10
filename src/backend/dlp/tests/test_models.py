@@ -42,6 +42,15 @@ def test_save_custom_info_type():
         ),
         ({"pattern": r"(\d{9}"}, "Invalid regular expression"),
         ({"pattern": r"\d{9}", "validators": ["nl.unknown"]}, "not a valid choice"),
+        (
+            {"detection": "keywords", "keywords": ["bsn"], "ai_description": "A BSN."},
+            "Not used with Keywords detection",
+        ),
+        ({"detection": "ai"}, "Required for this detection"),
+        (
+            {"detection": "ai", "ai_description": "A BSN.", "keywords": ["bsn"]},
+            "Not used with AI classifier detection",
+        ),
     ],
 )
 def test_invalid_info_type(fields, error):
@@ -50,3 +59,12 @@ def test_invalid_info_type(fields, error):
     pattern for a checksum algorithm."""
     with pytest.raises(ValidationError, match=error):
         SensitiveInfoType.objects.create(name="Invalid", **fields)
+
+
+def test_save_ai_classifier():
+    """An AI classifier type only has a description."""
+    info_type = SensitiveInfoType.objects.create(
+        name="Medical", detection="ai", ai_description="Health of a person."
+    )
+
+    assert info_type.get_detection_display() == "AI classifier"
