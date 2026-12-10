@@ -2,14 +2,17 @@
 
 import json
 import re
+from datetime import timedelta
 from functools import cache, lru_cache
 from importlib import import_module
+
+from django.utils import timezone
 
 from core.mda.inbound import check_local_recipients
 from core.models import Message
 
 from .ai import recognize
-from .models import Detection, DlpSettings, SensitiveInfoType
+from .models import Detection, DlpLog, DlpSettings, SensitiveInfoType
 
 HOTWORD_PROXIMITY = 300
 SEPARATORS = re.compile(r"[\s./-]")
@@ -139,6 +142,35 @@ def draft_text(message: Message) -> str:
     return f"{message.subject or ''}\n{body}"
 
 
+def _log(dlp_settings, message, text, found, recognition) -> None:
+    """Keep the check as the log entry of the draft, unless a check of a newer
+    version of the draft finished first, and drop expired entries."""
+    DlpLog.objects.filter(
+        updated_at__lt=timezone.now() - timedelta(days=dlp_settings.log_retention_days)
+    ).delete()
+    if DlpLog.objects.filter(
+        message=message, draft_updated_at__gt=message.updated_at
+    ).exists():
+        return
+    DlpLog.objects.update_or_create(
+        message=message,
+        defaults={
+            "draft_updated_at": message.updated_at,
+            "action": DlpLog.Action.WARN if found else DlpLog.Action.NONE,
+            "text": text,
+            "info_types": sorted(info_type.name for info_type in found),
+            "ai_info_types": sorted(
+                info_type.name for info_type in recognition.info_types
+            ),
+            "ai_model": recognition.model,
+            "ai_prompt": recognition.prompt,
+            "ai_response": recognition.response,
+            "ai_error": recognition.error,
+            "ai_latency_ms": recognition.latency_ms,
+        },
+    )
+
+
 def find_sensitive_data(message: Message) -> dict:
     """Return the recipients of a draft outside the instance and, when there
     are any, the active sensitive information types found in it, with the
@@ -160,11 +192,15 @@ def find_sensitive_data(message: Message) -> dict:
         for info_type in info_types
         if info_type.detection != Detection.AI and contains_info_type(info_type, text)
     ]
-    found += recognize(
-        DlpSettings.load(),
+    dlp_settings = DlpSettings.load()
+    recognition = recognize(
+        dlp_settings,
         [info_type for info_type in info_types if info_type.detection == Detection.AI],
         text,
-    ).info_types
+    )
+    found += recognition.info_types
+    if dlp_settings.log_enabled:
+        _log(dlp_settings, message, text, found, recognition)
     return {
         "info_types": [
             {"id": info_type.id, "name": info_type.name, "action": info_type.action}

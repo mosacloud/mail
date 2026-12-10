@@ -22,6 +22,10 @@ and this project adheres to
   description, and the DLP settings of the Django admin hold the prompt and
   the AI connection, which falls back to `AI_BASE_URL`, `AI_MODEL` and
   `AI_API_KEY`. Off by default.
+- Log the last sensitive data check of every draft in the Django admin, with
+  the AI prompt and answer, to review and fine-tune the detection: entries
+  can be assessed and exported as JSON lines. Off by default, with a
+  retention period.
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

@@ -14,7 +14,7 @@ from rest_framework.test import APIClient
 
 from core import enums, factories
 
-from dlp.models import DlpSettings
+from dlp.models import DlpLog, DlpSettings
 
 pytestmark = pytest.mark.django_db
 
@@ -103,13 +103,14 @@ def test_sensitive_data_anonymous(draft):
 
 @pytest.fixture
 def ai_enabled():
-    """Enable the AI, answering that nothing matches."""
+    """Enable the AI and the log, with an AI answering that nothing matches."""
     cache.clear()
     dlp_settings = DlpSettings.load()
     dlp_settings.ai_enabled = True
     dlp_settings.ai_base_url = "https://ai.example.org/v1"
     dlp_settings.ai_model = "small-model"
     dlp_settings.ai_api_key = "secret"
+    dlp_settings.log_enabled = True
     dlp_settings.save()
     with mock.patch("dlp.ai.OpenAI") as client:
         client.return_value.chat.completions.create.return_value = SimpleNamespace(
@@ -118,8 +119,8 @@ def ai_enabled():
         yield client.return_value.chat.completions.create
 
 
-def test_sensitive_data_ai(draft, mailbox_access, ai_enabled):
-    """The check also asks the AI."""
+def test_sensitive_data_ai_and_log(draft, mailbox_access, ai_enabled):
+    """The check also asks the AI, and is logged."""
     client = APIClient()
     client.force_authenticate(user=mailbox_access.user)
 
@@ -128,6 +129,7 @@ def test_sensitive_data_ai(draft, mailbox_access, ai_enabled):
     assert response.status_code == status.HTTP_200_OK
     assert [info_type["name"] for info_type in response.data["info_types"]] == ["IBAN"]
     ai_enabled.assert_called_once()
+    assert DlpLog.objects.get().message == draft
 
 
 def test_sensitive_data_post_only(draft, mailbox_access):

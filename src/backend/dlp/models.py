@@ -204,6 +204,18 @@ class DlpSettings(BaseModel):
         "of the AI classifier types, {message} by the subject and body of the "
         "draft.",
     )
+    log_enabled = models.BooleanField(
+        "log enabled",
+        default=False,
+        help_text="Keep the last check of every draft, with the prompt and the "
+        "answer of the AI, to review and fine-tune the detection. It holds the "
+        "text of the drafts, which is personal data.",
+    )
+    log_retention_days = models.PositiveIntegerField(
+        "log retention",
+        default=30,
+        help_text="In days. Older entries are deleted.",
+    )
 
     class Meta:
         db_table = "messages_dlp_settings"
@@ -230,3 +242,63 @@ class DlpSettings(BaseModel):
     def load(cls):
         """Return the settings, with their defaults when none are saved."""
         return cls.objects.first() or cls()
+
+
+class DlpLog(BaseModel):
+    """The last check of a draft, kept to review and fine-tune the detection."""
+
+    class Action(models.TextChoices):
+        """What the detection did."""
+
+        NONE = "none", "Nothing found"
+        WARN = "warn", "Warned"
+
+    class Assessment(models.TextChoices):
+        """How a reviewer judges the result."""
+
+        CORRECT = "correct", "Correct"
+        FALSE_POSITIVE = "false_positive", "False positive"
+        FALSE_NEGATIVE = "false_negative", "False negative"
+
+    message = models.ForeignKey(
+        "core.Message",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    action = models.CharField("action", max_length=16, choices=Action.choices)
+    draft_updated_at = models.DateTimeField("draft version", null=True, blank=True)
+    text = models.TextField("text", blank=True)
+    info_types = ArrayField(
+        models.CharField(max_length=255),
+        verbose_name="types found",
+        default=list,
+        blank=True,
+    )
+    ai_info_types = ArrayField(
+        models.CharField(max_length=255),
+        verbose_name="types found by the AI",
+        default=list,
+        blank=True,
+    )
+    ai_model = models.CharField("AI model", max_length=255, blank=True)
+    ai_prompt = models.TextField("AI prompt", blank=True)
+    ai_response = models.TextField("AI response", blank=True)
+    ai_error = models.TextField("AI error", blank=True)
+    ai_latency_ms = models.PositiveIntegerField(
+        "AI latency (ms)", null=True, blank=True
+    )
+    assessment = models.CharField(
+        "assessment", max_length=16, choices=Assessment.choices, blank=True
+    )
+    notes = models.TextField("notes", blank=True)
+
+    class Meta:
+        db_table = "messages_dlp_log"
+        verbose_name = "log entry"
+        verbose_name_plural = "log"
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.updated_at:%Y-%m-%d %H:%M}: {self.get_action_display()}"
