@@ -463,7 +463,7 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
     // asked once in a single confirmation.
     const getSendWarnings = (data: MessageFormValues): string[] => {
         const warnings: string[] = [];
-        if (MailHelper.areAttachmentsMentionedInDraft(data.messageDraftBody ?? "") && attachmentHook.attachments.length === 0) {
+        if (MailHelper.areAttachmentsMentionedInDraft(MessageComposerHelper.getUserText(data.messageDraftBody)) && attachmentHook.attachments.length === 0) {
             warnings.push(t("Did you forget an attachment?"));
         }
         if (accentedLocalPartRecipients.length > 0) {

@@ -78,3 +78,40 @@ describe('MessageComposerHelper.hasUserBodyContent', () => {
         expect(MessageComposerHelper.hasUserBodyContent(serialize(blocks))).toBe(true);
     });
 });
+
+describe('MessageComposerHelper.getUserText', () => {
+    it('returns an empty string for empty or invalid input', () => {
+        expect(MessageComposerHelper.getUserText(undefined)).toBe('');
+        expect(MessageComposerHelper.getUserText('not json')).toBe('');
+    });
+
+    it('joins inline content and puts each block on its own line', () => {
+        const link = { type: 'link', href: 'https://x', content: [text('report')] };
+        const blocks = [
+            paragraph([text('See the '), link]),
+            {
+                id: 'list',
+                type: 'bulletListItem',
+                props: {},
+                content: [text('first')],
+                children: [paragraph([text('nested')])],
+            },
+        ];
+        expect(MessageComposerHelper.getUserText(serialize(blocks))).toBe('See the report\nfirst\nnested');
+    });
+
+    it('leaves out the signature and the quoted message', () => {
+        const blocks = [
+            paragraph([text('Thanks!')]),
+            { id: 's', type: 'signature', props: { templateId: 'sig-1' }, content: undefined, children: [] },
+            {
+                id: 'q',
+                type: 'quoted-message',
+                props: { textBody: 'Please find the report attached.' },
+                content: undefined,
+                children: [],
+            },
+        ];
+        expect(MessageComposerHelper.getUserText(serialize(blocks))).toBe('Thanks!');
+    });
+});

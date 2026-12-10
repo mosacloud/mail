@@ -48,15 +48,40 @@ export class MessageComposerHelper {
      * @returns true if the user typed text or added an inline image
      */
     static hasUserBodyContent(serializedBody?: string): boolean {
-        if (!serializedBody) return false;
-        let blocks: unknown;
+        return MessageComposerHelper.#blocksHaveUserContent(MessageComposerHelper.#parseBlocks(serializedBody));
+    }
+
+    /**
+     * Return the text typed by the user in the serialized editor body, one
+     * line per block, without the signature and quoted-message blocks.
+     *
+     * @param serializedBody - The JSON string stored in the `messageDraftBody` field
+     */
+    static getUserText(serializedBody?: string): string {
+        return MessageComposerHelper.#userTextOf(MessageComposerHelper.#parseBlocks(serializedBody));
+    }
+
+    static #parseBlocks(serializedBody?: string): unknown[] {
+        if (!serializedBody) return [];
         try {
-            blocks = JSON.parse(serializedBody);
+            const blocks: unknown = JSON.parse(serializedBody);
+            return Array.isArray(blocks) ? blocks : [];
         } catch {
-            return false;
+            return [];
         }
-        if (!Array.isArray(blocks)) return false;
-        return MessageComposerHelper.#blocksHaveUserContent(blocks);
+    }
+
+    static #userTextOf(blocks: unknown[]): string {
+        return blocks
+            .map((rawBlock): string => {
+                if (!rawBlock || typeof rawBlock !== "object") return "";
+                const block = rawBlock as SerializedBlock;
+                if (block.type && NON_USER_CONTENT_BLOCK_TYPES.has(block.type)) return "";
+                const children = Array.isArray(block.children) ? MessageComposerHelper.#userTextOf(block.children) : "";
+                return [MessageComposerHelper.#inlineTextOf(block.content), children].filter(Boolean).join("\n");
+            })
+            .filter(Boolean)
+            .join("\n");
     }
 
     static #blocksHaveUserContent(blocks: unknown[]): boolean {

@@ -63,6 +63,11 @@ and this project adheres to
   sets `MALLOC_MMAP_THRESHOLD_=65536` so that freed blocks go back to the
   system. Size `PYMTA_MAX_CONCURRENT_DATA` with the new factor
 
+### Fixed
+
+- Only look for a mention of attachments in the text the user wrote, not in
+  the quoted message or the signature
+
 ### Removed
 
 - The DSFR theme jar `dsfr-2.3.4.jar`. A realm that selected the `DSFR` theme
