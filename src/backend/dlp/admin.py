@@ -16,7 +16,7 @@ class SensitiveInfoTypeAdmin(admin.ModelAdmin):
 
     fieldsets = (
         (None, {"fields": ("name", "is_active", "detection", "action")}),
-        ("Pattern", {"fields": ("validators", "pattern", "hotwords")}),
+        ("Pattern", {"fields": ("validators", "pattern", "hotwords", "exclusions")}),
         ("Keywords", {"fields": ("keywords",)}),
         ("AI classifier", {"fields": ("ai_description",)}),
     )
@@ -34,7 +34,13 @@ class SensitiveInfoTypeAdmin(admin.ModelAdmin):
                 required=False,
                 help_text=db_field.help_text,
             )
-        if db_field.name in ("pattern", "hotwords", "keywords", "ai_description"):
+        if db_field.name in (
+            "pattern",
+            "hotwords",
+            "exclusions",
+            "keywords",
+            "ai_description",
+        ):
             kwargs["widget"] = forms.Textarea(
                 attrs={"rows": 3, "class": "vLargeTextField"}
             )

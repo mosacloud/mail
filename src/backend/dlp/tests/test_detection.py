@@ -100,6 +100,26 @@ def test_no_false_positives():
     ] == []
 
 
+@pytest.mark.parametrize(
+    "text", ["Betaal op NL91 ABNA 0417 1643 00", "iban nl91abna0417164300"]
+)
+def test_exclusions(text):
+    """An excluded value never counts, whatever its notation."""
+    info_type = SensitiveInfoType.objects.get(name=IBAN)
+    info_type.exclusions = ["NL91 ABNA 0417 1643 00"]
+
+    assert not contains_info_type(info_type, text)
+    assert contains_info_type(info_type, f"{text} of DE89 3704 0044 0532 0130 00")
+
+
+def test_exclusions_with_pattern():
+    """An excluded value never counts when a pattern finds the candidates."""
+    info_type = SensitiveInfoType.objects.get(name=CARD)
+    info_type.exclusions = ["4111111111111111"]
+
+    assert not contains_info_type(info_type, "Card number 4111 1111 1111 1111")
+
+
 def test_keywords_detection():
     """A keywords type matches any of its keywords, as a whole word."""
     info_type = SensitiveInfoType(

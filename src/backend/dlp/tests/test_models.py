@@ -41,6 +41,10 @@ def test_save_custom_info_type():
             "Not used with Keywords detection",
         ),
         ({"pattern": r"(\d{9}"}, "Invalid regular expression"),
+        (
+            {"detection": "keywords", "keywords": ["bsn"], "exclusions": ["111222333"]},
+            "Not used with Keywords detection",
+        ),
         ({"pattern": r"\d{9}", "validators": ["nl.unknown"]}, "not a valid choice"),
         (
             {"detection": "keywords", "keywords": ["bsn"], "ai_description": "A BSN."},

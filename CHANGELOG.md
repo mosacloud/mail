@@ -28,6 +28,8 @@ and this project adheres to
   retention period.
 - Keep the sender's choice in the sensitive data dialog, sent anyway or
   edited, with the DLP log entry of the draft
+- Exclude values from a sensitive information type found by a pattern, such
+  as the organization's own IBAN, as with exclusion rules in DLP tools
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

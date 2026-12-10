@@ -39,7 +39,7 @@ class Detection(models.TextChoices):
 
 
 DETECTION_FIELDS = {
-    Detection.PATTERN: ("pattern", "validators", "hotwords"),
+    Detection.PATTERN: ("pattern", "validators", "hotwords", "exclusions"),
     Detection.KEYWORDS: ("keywords",),
     Detection.AI: ("ai_description",),
 }
@@ -90,6 +90,15 @@ class SensitiveInfoType(BaseModel):
         blank=True,
         help_text="Comma-separated. When given, one of them must appear within "
         "300 characters of a candidate, as a whole word regardless of case.",
+    )
+    exclusions = ArrayField(
+        models.CharField(max_length=255),
+        verbose_name="exclusions",
+        default=list,
+        blank=True,
+        help_text="Comma-separated values that never count, such as your "
+        "organization's own IBAN, compared without spaces, dots or dashes and "
+        "regardless of case.",
     )
     keywords = ArrayField(
         models.CharField(max_length=255),

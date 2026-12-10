@@ -47,17 +47,18 @@ def _has_keyword(keywords, text: str) -> bool:
     return any(_keyword_pattern(keyword).search(text) for keyword in keywords)
 
 
-def _passes(validators, candidate: str) -> bool:
-    """Tell whether the candidate, or its start up to a space, passes one of
-    the validators: a lenient pattern can run into the next word."""
+def _passing_value(validators, candidate: str) -> str | None:
+    """Return the candidate, or its start up to a space, without separators
+    when it passes one of the validators: a lenient pattern can run into the
+    next word."""
     ends = [len(candidate)] + [
         space.start() for space in reversed(list(re.finditer(r"\s", candidate)))
     ]
-    return any(
-        is_valid(SEPARATORS.sub("", candidate[:end]))
-        for end in ends
-        for is_valid in validators
-    )
+    for end in ends:
+        value = SEPARATORS.sub("", candidate[:end])
+        if any(is_valid(value) for is_valid in validators):
+            return value
+    return None
 
 
 def _token_candidates(text: str):
@@ -82,16 +83,19 @@ def _token_candidates(text: str):
 
 
 def _candidates(info_type: SensitiveInfoType, validators, text: str):
-    """Yield the candidates of a pattern type that pass its validators: the
-    matches of its pattern, or the tokens of the text when it has none."""
+    """Yield the candidates of a pattern type that pass its validators, as
+    (start, end, value without separators): the matches of its pattern, or the
+    tokens of the text when it has none."""
     if info_type.pattern:
         for match in re.finditer(info_type.pattern, text):
-            if not validators or _passes(validators, match.group()):
-                yield match.start(), match.end()
+            if not validators:
+                yield match.start(), match.end(), SEPARATORS.sub("", match.group())
+            elif value := _passing_value(validators, match.group()):
+                yield match.start(), match.end(), value
         return
     for start, end, value in _token_candidates(text):
         if any(is_valid(value) for is_valid in validators):
-            yield start, end
+            yield start, end, value
 
 
 def contains_info_type(info_type: SensitiveInfoType, text: str) -> bool:
@@ -100,7 +104,10 @@ def contains_info_type(info_type: SensitiveInfoType, text: str) -> bool:
         return _has_keyword(info_type.keywords, text)
 
     validators = [_validator(name) for name in info_type.validators]
-    for start, end in _candidates(info_type, validators, text):
+    excluded = {SEPARATORS.sub("", value).upper() for value in info_type.exclusions}
+    for start, end, value in _candidates(info_type, validators, text):
+        if value.upper() in excluded:
+            continue
         nearby = text[max(0, start - HOTWORD_PROXIMITY) : end + HOTWORD_PROXIMITY]
         if not info_type.hotwords or _has_keyword(info_type.hotwords, nearby):
             return True
