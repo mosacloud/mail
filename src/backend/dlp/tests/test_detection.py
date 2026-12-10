@@ -6,7 +6,7 @@ import pytest
 
 from core import enums, factories
 
-from dlp.detection import contains_info_type, draft_text, find_sensitive_data
+from dlp.detection import contains_info_type, find_sensitive_data, read_draft
 from dlp.models import SensitiveInfoType
 
 pytestmark = pytest.mark.django_db
@@ -211,7 +211,7 @@ def test_draft_text_flattens_blocks():
         draft_blob=factories.BlobFactory(content=json.dumps(body).encode()),
     )
 
-    text = draft_text(message)
+    text = read_draft(message)[0]
 
     assert [line for line in text.split("\n") if line] == [
         "Subject",
@@ -239,7 +239,7 @@ def test_draft_text_quoted_message():
         draft_blob=factories.BlobFactory(content=json.dumps(body).encode()),
     )
 
-    assert draft_text(message) == "Fwd: Client\nFYI\nBSN 111222333 of the client"
+    assert read_draft(message)[0] == "Fwd: Client\nFYI\nBSN 111222333 of the client"
 
 
 class TestFindSensitiveData:
@@ -293,6 +293,7 @@ class TestFindSensitiveData:
 
         assert find_sensitive_data(message) == {
             "info_types": [],
+            "unchecked": [],
             "external_recipients": [],
         }
 

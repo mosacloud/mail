@@ -1606,7 +1606,7 @@ export function useMessagesEmlRetrieve<
 }
 
 /**
- * List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for. Run before sending.
+ * List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for, and the attachments, or the end of the draft (an empty name), not fully checked. Run before sending.
  */
 export type messagesSensitiveDataCreateResponse200 = {
   data: SensitiveDataResponse;

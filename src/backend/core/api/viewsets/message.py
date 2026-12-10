@@ -20,7 +20,7 @@ from core.enums import MessageDeliveryStatusChoices
 from core.utils import ThreadStatsUpdateDeferrer
 
 from dlp.detection import find_sensitive_data, record_decision
-from dlp.models import DlpAction, DlpLog
+from dlp.models import DlpAction, DlpLog, UncheckedReason
 
 from .. import permissions, serializers
 
@@ -175,6 +175,16 @@ class MessageViewSet(
                         },
                         many=True,
                     ),
+                    "unchecked": inline_serializer(
+                        name="SensitiveDataUnchecked",
+                        fields={
+                            "name": drf_serializers.CharField(),
+                            "reason": drf_serializers.ChoiceField(
+                                choices=UncheckedReason.choices
+                            ),
+                        },
+                        many=True,
+                    ),
                     "external_recipients": drf_serializers.ListField(
                         child=drf_serializers.CharField()
                     ),
@@ -185,7 +195,9 @@ class MessageViewSet(
         description=(
             "List the recipients of a draft outside this instance and, when "
             "there are any, the sensitive information types found in the draft "
-            "with the action each of them calls for. Run before sending."
+            "with the action each of them calls for, and the attachments, or the "
+            "end of the draft (an empty name), not fully checked. Run before "
+            "sending."
         ),
     )
     @action(detail=True, methods=["post"], url_path="sensitive-data")

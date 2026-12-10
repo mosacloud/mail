@@ -5,6 +5,7 @@ import io
 import logging
 import re
 import zipfile
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
 import pypdfium2 as pdfium
@@ -14,6 +15,8 @@ from PIL import Image
 from pypdf import PdfReader
 
 from core.models import Attachment
+
+from .models import UncheckedReason
 
 logger = logging.getLogger(__name__)
 
@@ -71,63 +74,46 @@ class _HTMLText(HTMLParser):
             self.parts.append(data)
 
 
-def _plain_text(content: bytes) -> str:
-    return content.decode("utf-8", "replace")
+class TooLarge(Exception):
+    """An attachment too large to read."""
 
 
-def _html_text(content: bytes) -> str:
-    parser = _HTMLText()
-    parser.feed(content.decode("utf-8", "replace"))
-    return " ".join(parser.parts)
+class Unreadable(Exception):
+    """An attachment that cannot be read, such as a protected file."""
 
 
-def _office_text(content: bytes) -> str:
+@dataclass
+class Reading:
+    """The text and images read from an attachment, and why it was not fully
+    read, if it was not."""
+
+    text: str = ""
+    images: list[bytes] = field(default_factory=list)
+    issue: str = ""
+
+
+def _office_text(content: bytes) -> tuple[str, bool]:
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         parts = [
             info for info in archive.infolist() if OFFICE_PARTS.fullmatch(info.filename)
         ]
         if sum(info.file_size for info in parts) > MAX_UNCOMPRESSED_SIZE:
-            return ""
+            raise TooLarge
         return "\n".join(
             "".join(element.itertext())
             for info in parts
             for element in ElementTree.fromstring(archive.read(info)).iter()
             if element.tag.rpartition("}")[2] in TEXT_BLOCKS
-        )
+        ), True
 
 
-def _pdf_text(content: bytes) -> str:
+def _pdf_text(content: bytes) -> tuple[str, bool]:
     reader = PdfReader(io.BytesIO(content))
     if reader.is_encrypted and not reader.decrypt(""):
-        return ""
-    return "\n".join(page.extract_text() or "" for page in reader.pages[:MAX_PDF_PAGES])
-
-
-def attachment_text(attachment: Attachment) -> str:
-    """Return the text of a text, HTML, Office, OpenDocument or PDF
-    attachment, nothing for other files or files that cannot be read."""
-    blob = attachment.blob
-    name = attachment.name.lower()
-    content_type = (blob.content_type or "").lower()
-    if blob.size > MAX_ATTACHMENT_SIZE:
-        return ""
-    if content_type == "application/pdf" or name.endswith(".pdf"):
-        extract = _pdf_text
-    elif name.endswith(OFFICE_EXTENSIONS) or content_type.startswith(
-        OFFICE_CONTENT_TYPES
-    ):
-        extract = _office_text
-    elif content_type == "text/html" or name.endswith((".html", ".htm")):
-        extract = _html_text
-    elif content_type.startswith("text/") or name.endswith((".txt", ".csv")):
-        extract = _plain_text
-    else:
-        return ""
-    try:
-        return extract(blob.get_content())[:MAX_TEXT_LENGTH]
-    except Exception:  # pylint: disable=broad-exception-caught
-        logger.warning("Could not read an attachment of a draft", exc_info=True)
-        return ""
+        raise Unreadable
+    return "\n".join(
+        page.extract_text() or "" for page in reader.pages[:MAX_PDF_PAGES]
+    ), len(reader.pages) <= MAX_PDF_PAGES
 
 
 def _jpeg(image: Image.Image) -> bytes:
@@ -138,35 +124,84 @@ def _jpeg(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def _pdf_images(content: bytes, limit: int) -> list[bytes]:
+def _pdf_images(content: bytes, limit: int | None) -> tuple[list[bytes], int]:
     """Render up to `limit` PDF pages holding anything else than text, such as
-    images, drawings or patterns."""
+    images, drawings or patterns, and count all those pages."""
     images = []
+    count = 0
     for page in pdfium.PdfDocument(content):
-        if len(images) == limit:
-            break
         if any(
             obj.type != pdfium_raw.FPDF_PAGEOBJ_TEXT
             for obj in page.get_objects(max_depth=2)
         ):
-            images.append(_jpeg(page.render(scale=RENDER_SCALE).to_pil()))
-    return images
+            count += 1
+            if limit is not None and len(images) < limit:
+                images.append(_jpeg(page.render(scale=RENDER_SCALE).to_pil()))
+    return images, count
 
 
-def attachment_images(attachment: Attachment, limit: int) -> list[bytes]:
-    """Return an image attachment, or up to `limit` PDF pages holding images,
-    as JPEG images for the AI to read, nothing for other files or files that
-    cannot be read."""
+def _kind(name: str, content_type: str) -> str:
+    if content_type == "application/pdf" or name.endswith(".pdf"):
+        return "pdf"
+    if name.endswith(OFFICE_EXTENSIONS) or content_type.startswith(
+        OFFICE_CONTENT_TYPES
+    ):
+        return "office"
+    if content_type == "text/html" or name.endswith((".html", ".htm")):
+        return "html"
+    if content_type.startswith("text/") or name.endswith((".txt", ".csv")):
+        return "text"
+    if content_type.startswith("image/") or name.endswith(IMAGE_EXTENSIONS):
+        return "image"
+    return ""
+
+
+def _read(kind: str, content: bytes, image_limit: int | None) -> Reading:
+    if kind == "image":
+        if image_limit is None:
+            return Reading(issue=UncheckedReason.IMAGES)
+        if not image_limit:
+            return Reading(issue=UncheckedReason.PARTLY)
+        return Reading(images=[_jpeg(Image.open(io.BytesIO(content)))])
+    if kind == "pdf":
+        text, complete = _pdf_text(content)
+        images, count = _pdf_images(content, image_limit)
+        if count and image_limit is None:
+            return Reading(text=text, issue=UncheckedReason.IMAGES)
+        complete = complete and count == len(images)
+    elif kind == "office":
+        text, complete = _office_text(content)
+        images = []
+    else:
+        text = content.decode("utf-8", "replace")
+        if kind == "html":
+            parser = _HTMLText()
+            parser.feed(text)
+            text = " ".join(parser.parts)
+        complete, images = True, []
+    complete = complete and len(text) <= MAX_TEXT_LENGTH
+    return Reading(
+        text=text[:MAX_TEXT_LENGTH],
+        images=images,
+        issue="" if complete else UncheckedReason.PARTLY,
+    )
+
+
+def read_attachment(attachment: Attachment, image_limit: int | None) -> Reading:
+    """Read the text of an attachment and, up to `image_limit` when the AI
+    reads images, its images as JPEG; say why it is not fully read when it is
+    not: an unknown type, a size over the limit, a file that cannot be read,
+    images that are not read, or a part left over by a limit."""
     blob = attachment.blob
-    name = attachment.name.lower()
-    content_type = (blob.content_type or "").lower()
+    kind = _kind(attachment.name.lower(), (blob.content_type or "").lower())
+    if not kind:
+        return Reading(issue=UncheckedReason.UNSUPPORTED)
     if blob.size > MAX_ATTACHMENT_SIZE:
-        return []
+        return Reading(issue=UncheckedReason.TOO_LARGE)
     try:
-        if content_type == "application/pdf" or name.endswith(".pdf"):
-            return _pdf_images(blob.get_content(), limit)
-        if content_type.startswith("image/") or name.endswith(IMAGE_EXTENSIONS):
-            return [_jpeg(Image.open(io.BytesIO(blob.get_content())))]
+        return _read(kind, blob.get_content(), image_limit)
+    except TooLarge:
+        return Reading(issue=UncheckedReason.TOO_LARGE)
     except Exception:  # pylint: disable=broad-exception-caught
-        logger.warning("Could not read the images of an attachment", exc_info=True)
-    return []
+        logger.warning("Could not read an attachment of a draft", exc_info=True)
+        return Reading(issue=UncheckedReason.UNREADABLE)

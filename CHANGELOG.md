@@ -39,6 +39,10 @@ and this project adheres to
   parallel, with the chunk size, overlap and maximum, and the maximum number
   of images, in the DLP settings; the composer says it is scanning the
   message
+- Say in the dialog before sending which attachments, or the end of a draft,
+  could not be fully checked for sensitive data: unknown file types, files
+  too large, protected or broken, images not read, or parts left over by a
+  limit; the DLP log keeps them
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

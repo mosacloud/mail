@@ -7,8 +7,8 @@ from PIL import Image
 
 from core import factories
 
-from dlp.attachments import attachment_images
-from dlp.detection import draft_text
+from dlp.attachments import read_attachment
+from dlp.detection import read_draft
 from dlp.tests.test_attachments import make_pdf
 
 pytestmark = pytest.mark.django_db
@@ -49,9 +49,9 @@ def images_enabled(dlp_settings):
 
 def test_image_attachment():
     """An image attachment is given as a JPEG image."""
-    images = attachment_images(
+    images = read_attachment(
         make_attachment("scan.png", make_image(), "image/png"), 5
-    )
+    ).images
 
     assert len(images) == 1
     assert images[0].startswith(b"\xff\xd8")
@@ -61,7 +61,9 @@ def test_large_image_scaled():
     """A large image is scaled down."""
     content = make_image("JPEG", (4000, 3000))
 
-    image = attachment_images(make_attachment("photo.jpg", content, "image/jpeg"), 5)[0]
+    image = read_attachment(
+        make_attachment("photo.jpg", content, "image/jpeg"), 5
+    ).images[0]
 
     assert Image.open(io.BytesIO(image)).size == (1600, 1200)
 
@@ -71,7 +73,11 @@ def test_pdf_pages_with_images():
     pdf = make_image_pdf(pages=7)
 
     assert (
-        len(attachment_images(make_attachment("scan.pdf", pdf, "application/pdf"), 5))
+        len(
+            read_attachment(
+                make_attachment("scan.pdf", pdf, "application/pdf"), 5
+            ).images
+        )
         == 5
     )
 
@@ -81,7 +87,7 @@ def test_pdf_text_pages_not_rendered():
     pdf = make_pdf("BSN 111222333")
 
     assert (
-        attachment_images(make_attachment("letter.pdf", pdf, "application/pdf"), 5)
+        read_attachment(make_attachment("letter.pdf", pdf, "application/pdf"), 5).images
         == []
     )
 
@@ -92,7 +98,7 @@ def test_pdf_text_pages_not_rendered():
 )
 def test_no_images(name, content_type, content):
     """Other files and files that cannot be read give no images."""
-    assert attachment_images(make_attachment(name, content, content_type), 5) == []
+    assert read_attachment(make_attachment(name, content, content_type), 5).images == []
 
 
 def test_draft_text_reads_images(images_enabled, ai_answer, make_draft):
@@ -101,7 +107,7 @@ def test_draft_text_reads_images(images_enabled, ai_answer, make_draft):
     make_attachment("uitslag.png", make_image(), "image/png", message)
 
     with ai_answer("85 Low Average IQ Score") as client:
-        text = draft_text(message, images_enabled)
+        text = read_draft(message, images_enabled)[0]
 
     assert "Image in uitslag.png:\n85 Low Average IQ Score" in text
     content = client.return_value.chat.completions.create.call_args.kwargs["messages"][
@@ -116,8 +122,8 @@ def test_draft_text_images_cached(images_enabled, ai_answer, make_draft):
     make_attachment("uitslag.png", make_image(), "image/png", message)
 
     with ai_answer("85") as client:
-        draft_text(message, images_enabled)
-        draft_text(message, images_enabled)
+        read_draft(message, images_enabled)[0]
+        read_draft(message, images_enabled)[0]
 
     client.return_value.chat.completions.create.assert_called_once()
 
@@ -131,7 +137,7 @@ def test_draft_text_images_limited(images_enabled, ai_answer, make_draft):
         make_attachment(f"{size[0]}.png", make_image(size=size), "image/png", message)
 
     with ai_answer("text") as client:
-        draft_text(message, images_enabled)
+        read_draft(message, images_enabled)[0]
 
     assert client.return_value.chat.completions.create.call_count == 2
 
@@ -142,7 +148,7 @@ def test_draft_text_images_disabled(dlp_settings, ai_answer, make_draft):
     make_attachment("uitslag.png", make_image(), "image/png", message)
 
     with ai_answer("85") as client:
-        text = draft_text(message, dlp_settings)
+        text = read_draft(message, dlp_settings)[0]
 
     client.assert_not_called()
     assert "Image in" not in text

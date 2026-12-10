@@ -6,8 +6,10 @@
  * OpenAPI spec version: 1.0.0 (v1.0)
  */
 import type { SensitiveInfoTypeFound } from "./sensitive_info_type_found";
+import type { SensitiveDataUnchecked } from "./sensitive_data_unchecked";
 
 export type SensitiveDataResponse = {
   info_types: SensitiveInfoTypeFound[];
+  unchecked: SensitiveDataUnchecked[];
   external_recipients: string[];
 };

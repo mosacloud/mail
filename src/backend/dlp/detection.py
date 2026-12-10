@@ -6,16 +6,27 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import cache, lru_cache
 from importlib import import_module
-from itertools import islice
 
 from django.utils import timezone
 
 from core.mda.inbound import check_local_recipients
 from core.models import Message
 
-from .ai import MAX_PARALLEL_CALLS, recognize, transcribe
-from .attachments import attachment_images, attachment_text
-from .models import Detection, DlpLog, DlpSettings, SensitiveInfoType
+from .ai import (
+    MAX_PARALLEL_CALLS,
+    checked_length,
+    reads_images,
+    recognize,
+    transcribe,
+)
+from .attachments import read_attachment
+from .models import (
+    Detection,
+    DlpLog,
+    DlpSettings,
+    SensitiveInfoType,
+    UncheckedReason,
+)
 
 HOTWORD_PROXIMITY = 300
 SEPARATORS = re.compile(r"[\s./-]")
@@ -136,10 +147,13 @@ def _blocks_text(node, inline=False) -> str:
     return ""
 
 
-def draft_text(message: Message, dlp_settings: DlpSettings | None = None) -> str:
+def read_draft(
+    message: Message, dlp_settings: DlpSettings | None = None
+) -> tuple[str, list[dict]]:
     """Return the subject, the body text and the text of the attachments of a
     draft, with the images of its attachments as read by the AI when the DLP
-    settings let it."""
+    settings let it, and the attachments not fully read with the reason."""
+    dlp_settings = dlp_settings or DlpSettings()
     body = (
         message.draft_blob.get_content().decode("utf-8", "replace")
         if message.draft_blob
@@ -151,37 +165,31 @@ def draft_text(message: Message, dlp_settings: DlpSettings | None = None) -> str
         blocks = None
     if isinstance(blocks, (list, dict)):
         body = BLANK_LINES.sub("\n\n", _blocks_text(blocks)).strip()
-    attachments = list(message.attachments.select_related("blob"))
-    parts = [
-        f"\n\nAttachment {attachment.name}:\n{text}"
-        for attachment in attachments
-        if (text := attachment_text(attachment))
-    ]
-    if dlp_settings and dlp_settings.ai_images:
-        limit = dlp_settings.ai_max_images
-        images = list(
-            islice(
-                (
-                    (attachment.name, image)
-                    for attachment in attachments
-                    for image in attachment_images(attachment, limit)
-                ),
-                limit,
-            )
+
+    image_limit = dlp_settings.ai_max_images if reads_images(dlp_settings) else None
+    parts, images, unchecked = [], [], []
+    for attachment in message.attachments.select_related("blob").order_by("created_at"):
+        reading = read_attachment(attachment, image_limit)
+        if image_limit is not None:
+            image_limit -= len(reading.images)
+        if reading.text:
+            parts.append(f"\n\nAttachment {attachment.name}:\n{reading.text}")
+        images += [(attachment.name, image) for image in reading.images]
+        if reading.issue:
+            unchecked.append({"name": attachment.name, "reason": reading.issue})
+    with ThreadPoolExecutor(MAX_PARALLEL_CALLS) as executor:
+        texts = list(
+            executor.map(lambda item: transcribe(dlp_settings, item[1]), images)
         )
-        with ThreadPoolExecutor(MAX_PARALLEL_CALLS) as executor:
-            texts = list(
-                executor.map(lambda item: transcribe(dlp_settings, item[1]), images)
-            )
-        parts += [
-            f"\n\nImage in {name}:\n{text}"
-            for (name, _image), text in zip(images, texts, strict=True)
-            if text
-        ]
-    return f"{message.subject or ''}\n{body}{''.join(parts)}"
+    parts += [
+        f"\n\nImage in {name}:\n{text}"
+        for (name, _image), text in zip(images, texts, strict=True)
+        if text
+    ]
+    return f"{message.subject or ''}\n{body}{''.join(parts)}", unchecked
 
 
-def _log(dlp_settings, message, text, found, recognition) -> None:
+def _log(dlp_settings, message, text, found, unchecked, recognition) -> None:
     """Keep the check as the log entry of the draft, unless a check of a newer
     version of the draft finished first, and drop expired entries."""
     DlpLog.objects.filter(
@@ -195,7 +203,8 @@ def _log(dlp_settings, message, text, found, recognition) -> None:
         message=message,
         defaults={
             "draft_updated_at": message.updated_at,
-            "action": DlpLog.Action.WARN if found else DlpLog.Action.NONE,
+            "action": DlpLog.Action.WARN if found or unchecked else DlpLog.Action.NONE,
+            "unchecked": unchecked,
             "text": text,
             "info_types": sorted(info_type.name for info_type in found),
             "ai_info_types": sorted(
@@ -213,7 +222,7 @@ def _log(dlp_settings, message, text, found, recognition) -> None:
 def find_sensitive_data(message: Message) -> dict:
     """Return the recipients of a draft outside the instance and, when there
     are any, the active sensitive information types found in it, with the
-    action each of them calls for."""
+    action each of them calls for, and what could not be fully checked."""
     recipients = list(
         dict.fromkeys(message.recipients.values_list("contact__email", flat=True))
     )
@@ -222,10 +231,10 @@ def find_sensitive_data(message: Message) -> dict:
         email for email in recipients if email not in local_recipients
     ]
     if not external_recipients:
-        return {"info_types": [], "external_recipients": []}
+        return {"info_types": [], "unchecked": [], "external_recipients": []}
 
     dlp_settings = DlpSettings.load()
-    text = draft_text(message, dlp_settings)
+    text, unchecked = read_draft(message, dlp_settings)
     info_types = list(SensitiveInfoType.objects.filter(is_active=True))
     found = [
         info_type
@@ -238,13 +247,16 @@ def find_sensitive_data(message: Message) -> dict:
         text,
     )
     found += recognition.info_types
+    if recognition.prompt and len(text) > checked_length(dlp_settings):
+        unchecked.append({"name": "", "reason": UncheckedReason.PARTLY})
     if dlp_settings.log_enabled:
-        _log(dlp_settings, message, text, found, recognition)
+        _log(dlp_settings, message, text, found, unchecked, recognition)
     return {
         "info_types": [
             {"id": info_type.id, "name": info_type.name, "action": info_type.action}
             for info_type in sorted(found, key=lambda info_type: info_type.name)
         ],
+        "unchecked": unchecked,
         "external_recipients": external_recipients,
     }
 

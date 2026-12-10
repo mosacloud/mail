@@ -183,3 +183,19 @@ def transcribe(dlp_settings, image: bytes) -> str:
             return ""
         cache.set(cache_key, text, CACHE_TIMEOUT)
     return text
+
+
+def reads_images(dlp_settings) -> bool:
+    """Tell whether the AI reads the images in attachments."""
+    return bool(
+        dlp_settings.ai_enabled
+        and dlp_settings.ai_images
+        and ai_connection(dlp_settings)
+    )
+
+
+def checked_length(dlp_settings) -> int:
+    """Return how many characters of a draft the chunks checked by the AI
+    cover."""
+    step = dlp_settings.ai_chunk_size - dlp_settings.ai_chunk_overlap
+    return dlp_settings.ai_chunk_size + (dlp_settings.ai_max_chunks - 1) * step

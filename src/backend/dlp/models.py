@@ -45,6 +45,16 @@ DETECTION_FIELDS = {
 }
 
 
+class UncheckedReason(models.TextChoices):
+    """Why an attachment, or the end of a draft, is not fully checked."""
+
+    UNSUPPORTED = "unsupported", "Unknown file type"
+    TOO_LARGE = "too_large", "Too large"
+    UNREADABLE = "unreadable", "Cannot be read"
+    IMAGES = "images", "Images not read"
+    PARTLY = "partly", "Partly checked"
+
+
 class DlpAction(models.TextChoices):
     """What happens when a draft holding a type is sent outside the instance."""
 
@@ -318,6 +328,13 @@ class DlpLog(BaseModel):
     action = models.CharField("action", max_length=16, choices=Action.choices)
     decision = models.CharField(
         "decision", max_length=16, choices=Decision.choices, blank=True
+    )
+    unchecked = models.JSONField(
+        "not fully checked",
+        default=list,
+        blank=True,
+        help_text="The attachments, or the end of the draft, not fully checked, "
+        "with the reason.",
     )
     draft_updated_at = models.DateTimeField("draft version", null=True, blank=True)
     text = models.TextField("text", blank=True)

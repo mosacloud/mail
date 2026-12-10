@@ -8,8 +8,8 @@ import pytest
 from core import factories
 
 from dlp import attachments
-from dlp.attachments import attachment_text
-from dlp.detection import draft_text, find_sensitive_data
+from dlp.attachments import read_attachment
+from dlp.detection import find_sensitive_data, read_draft
 
 pytestmark = pytest.mark.django_db
 
@@ -113,30 +113,35 @@ def make_attachment(name, content, content_type):
 )
 def test_attachment_text(name, content_type, content, expected):
     """Text, HTML, Office, OpenDocument and PDF attachments are read."""
-    text = attachment_text(make_attachment(name, content, content_type))
+    text = read_attachment(make_attachment(name, content, content_type), None).text
 
     assert expected in text
     assert "var bsn" not in text
 
 
 @pytest.mark.parametrize(
-    ("name", "content_type", "content"),
+    ("name", "content_type", "content", "reason"),
     [
-        ("photo.png", "image/png", b"\x89PNG"),
-        ("broken.docx", DOCX_TYPE, b"not a zip"),
-        ("broken.pdf", "application/pdf", b"%PDF-1.4 broken"),
+        ("archive.zip", "application/zip", b"PK", "unsupported"),
+        ("photo.png", "image/png", b"\x89PNG", "images"),
+        ("broken.docx", DOCX_TYPE, b"not a zip", "unreadable"),
+        ("broken.pdf", "application/pdf", b"%PDF-1.4 broken", "unreadable"),
     ],
 )
-def test_attachment_text_unread(name, content_type, content):
-    """Other files and files that cannot be read give no text."""
-    assert attachment_text(make_attachment(name, content, content_type)) == ""
+def test_attachment_text_unread(name, content_type, content, reason):
+    """Other files and files that cannot be read give no text, and say why."""
+    reading = read_attachment(make_attachment(name, content, content_type), None)
+
+    assert (reading.text, reading.issue) == ("", reason)
 
 
 def test_attachment_text_archive_too_large(monkeypatch):
     """An archive unpacking to more than the limit is not read."""
     monkeypatch.setattr(attachments, "MAX_UNCOMPRESSED_SIZE", 10)
 
-    assert attachment_text(make_attachment("letter.docx", DOCX, DOCX_TYPE)) == ""
+    reading = read_attachment(make_attachment("letter.docx", DOCX, DOCX_TYPE), None)
+
+    assert (reading.text, reading.issue) == ("", "too_large")
 
 
 def test_find_sensitive_data_in_attachment(make_draft):
@@ -149,7 +154,7 @@ def test_find_sensitive_data_in_attachment(make_draft):
         blob=factories.BlobFactory(content=DOCX, content_type=DOCX_TYPE),
     )
 
-    assert "Attachment verwijzing.docx:\nBurgerservicenummer" in draft_text(message)
+    assert "Attachment verwijzing.docx:\nBurgerservicenummer" in read_draft(message)[0]
     assert [
         info_type["name"] for info_type in find_sensitive_data(message)["info_types"]
     ] == ["Dutch citizen service number (BSN)"]

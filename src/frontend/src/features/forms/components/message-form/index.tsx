@@ -502,7 +502,7 @@ export const MessageForm = forwardRef<MessageFormHandle, MessageFormProps>(({
     // draft holds sensitive data. The choice is recorded without waiting.
     const confirmSensitiveData = async (): Promise<boolean> => {
         const check = await checkSensitiveData();
-        if (!check?.result.info_types.length) return true;
+        if (!check?.result.info_types.length && !check?.result.unchecked.length) return true;
         const sendAnyway = await new Promise<boolean>((resolve) => {
             setSensitiveDataDialog({
                 result: check.result,

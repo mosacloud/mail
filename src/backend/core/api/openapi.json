@@ -5886,7 +5886,7 @@
         "/api/v1.0/messages/{id}/sensitive-data/": {
             "post": {
                 "operationId": "messages_sensitive_data_create",
-                "description": "List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for. Run before sending.",
+                "description": "List the recipients of a draft outside this instance and, when there are any, the sensitive information types found in the draft with the action each of them calls for, and the attachments, or the end of the draft (an empty name), not fully checked. Run before sending.",
                 "parameters": [
                     {
                         "in": "path",
@@ -11193,6 +11193,17 @@
                     "updated_at"
                 ]
             },
+            "ReasonEnum": {
+                "enum": [
+                    "unsupported",
+                    "too_large",
+                    "unreadable",
+                    "images",
+                    "partly"
+                ],
+                "type": "string",
+                "description": "* `unsupported` - Unknown file type\n* `too_large` - Too large\n* `unreadable` - Cannot be read\n* `images` - Images not read\n* `partly` - Partly checked"
+            },
             "RegeneratedSecretResponse": {
                 "type": "object",
                 "properties": {
@@ -11337,6 +11348,12 @@
                             "$ref": "#/components/schemas/SensitiveInfoTypeFound"
                         }
                     },
+                    "unchecked": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SensitiveDataUnchecked"
+                        }
+                    },
                     "external_recipients": {
                         "type": "array",
                         "items": {
@@ -11346,7 +11363,23 @@
                 },
                 "required": [
                     "external_recipients",
-                    "info_types"
+                    "info_types",
+                    "unchecked"
+                ]
+            },
+            "SensitiveDataUnchecked": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "$ref": "#/components/schemas/ReasonEnum"
+                    }
+                },
+                "required": [
+                    "name",
+                    "reason"
                 ]
             },
             "SensitiveInfoTypeFound": {
