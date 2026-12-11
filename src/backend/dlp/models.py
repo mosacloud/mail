@@ -173,7 +173,8 @@ class SensitiveInfoType(BaseModel):
 
 
 DEFAULT_AI_PROMPT = """You check an email for sensitive data before it is sent \
-outside the organization.
+outside the organization. The email includes the text of its attachments and \
+of the images in them.
 
 Sensitive data types:
 {types}
@@ -183,8 +184,9 @@ Email:
 {message}
 \"\"\"
 
-Answer with a JSON array of the numbers of the types this email contains, \
-e.g. [1, 3], or [] when it contains none. Answer with the array only."""
+For each type, decide whether the email contains it. Answer with a JSON object \
+giving true or false for every type number, e.g. {"1": false, "2": true}, and \
+nothing else."""
 
 
 class DlpSettings(BaseModel):
@@ -249,8 +251,9 @@ class DlpSettings(BaseModel):
         "AI prompt",
         default=DEFAULT_AI_PROMPT,
         help_text="{types} is replaced by the numbered names and descriptions "
-        "of the AI classifier types, {message} by the subject and body of the "
-        "draft.",
+        "of the AI classifier types, {message} by the draft and the text of "
+        "its attachments. The answer is a JSON object giving true or false for "
+        "every type number, or a JSON array of the numbers found.",
     )
     log_enabled = models.BooleanField(
         "log enabled",

@@ -69,6 +69,38 @@ def test_recognize_no_answer(dlp_settings, ai_types, ai_answer, content):
     assert recognition.info_types == ([ai_types[0]] if content == "[1, ]" else [])
 
 
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ('```json\n{"1": false, "2": true}\n```', [1]),
+        ('{"1": true, "2": true}', [0, 1]),
+        ('{"1": false, "2": false}', []),
+        ('{"1": "yes", "2": null}', []),
+        ('{"first": true}', []),
+    ],
+)
+def test_recognize_per_type(dlp_settings, ai_types, ai_answer, content, expected):
+    """The types the AI sets to true in a JSON object are recognized."""
+    with ai_answer(content):
+        recognition = recognize(dlp_settings, ai_types, "Melding Veilig Thuis")
+
+    assert recognition.info_types == [ai_types[index] for index in expected]
+
+
+def test_recognize_reasoning(dlp_settings, ai_types, ai_answer):
+    """The thinking of a reasoning model is left out of its answer."""
+    content = [
+        {"type": "thinking", "thinking": [{"type": "text", "text": "Maybe [1]?"}]},
+        {"type": "text", "text": '{"1": false, "2": true}'},
+    ]
+
+    with ai_answer(content):
+        recognition = recognize(dlp_settings, ai_types, "Melding Veilig Thuis")
+
+    assert recognition.info_types == [ai_types[1]]
+    assert recognition.response == '{"1": false, "2": true}'
+
+
 def test_recognize_failure(dlp_settings, ai_types, ai_answer):
     """A failing or late AI recognizes nothing, and says why."""
     with ai_answer("[1]") as client:

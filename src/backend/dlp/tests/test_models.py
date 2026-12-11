@@ -1,10 +1,18 @@
 """Tests for the sensitive information type model."""
 
+import importlib
+
+from django.apps import apps
 from django.core.exceptions import ValidationError
 
 import pytest
 
-from dlp.models import SensitiveInfoType, validator_choices
+from dlp.models import (
+    DEFAULT_AI_PROMPT,
+    DlpSettings,
+    SensitiveInfoType,
+    validator_choices,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -72,3 +80,24 @@ def test_save_ai_classifier():
     )
 
     assert info_type.get_detection_display() == "AI classifier"
+
+
+@pytest.mark.parametrize(
+    ("line_ending", "edited", "per_type"),
+    [("\n", False, True), ("\r\n", False, True), ("\n", True, False)],
+)
+def test_prompt_migration(db, line_ending, edited, per_type):  # pylint: disable=unused-argument
+    """The previous default prompt, also as saved in the admin, becomes the
+    per-type prompt; an edited prompt is kept."""
+    migration = importlib.import_module("dlp.migrations.0012_per_type_answers")
+    prompt = migration.PREVIOUS_PROMPT.replace("\n", line_ending)
+    if edited:
+        prompt += " Be strict."
+    dlp_settings = DlpSettings.load()
+    dlp_settings.ai_prompt = prompt
+    dlp_settings.save()
+
+    migration.answer_per_type(apps, None)
+
+    dlp_settings.refresh_from_db()
+    assert dlp_settings.ai_prompt == (DEFAULT_AI_PROMPT if per_type else prompt)

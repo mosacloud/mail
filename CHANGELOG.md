@@ -43,6 +43,9 @@ and this project adheres to
   could not be fully checked for sensitive data: unknown file types, files
   too large, protected or broken, images not read, or parts left over by a
   limit; the DLP log keeps them
+- Have the AI answer true or false for every sensitive information type,
+  which finds more, such as psychological reports in scanned attachments;
+  reasoning models no longer break the check, as only their answer is read
 - Support passkey sign-in in the `lst-dsfr` Keycloak theme (off by default)
 - Add the `lst-dsfr` login and account theme (Keycloakify, react-dsfr) with
   the ProConnect look. The dev realm keeps the built-in themes.

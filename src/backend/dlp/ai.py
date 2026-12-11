@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 MAX_PARALLEL_CALLS = 4
 CACHE_TIMEOUT = 24 * 60 * 60
 PLACEHOLDER = re.compile(r"\{(types|message)\}")
-ANSWER = re.compile(r"\[[\d\s,]*\]")
+OBJECT_ANSWER = re.compile(r"\{[^{}]*\}")
+LIST_ANSWER = re.compile(r"\[[\d\s,]*\]")
 TRANSCRIBE_PROMPT = (
     "Transcribe all the text in this image. Then describe any chart, table, "
     "form or photo in one sentence, with its numbers. Answer with the "
@@ -62,6 +63,34 @@ def chunks(dlp_settings, text: str) -> list[str]:
     ]
 
 
+def _content(completion) -> str:
+    """Return the text of an answer, without the thinking of a reasoning
+    model, which answers in blocks."""
+    content = completion.choices[0].message.content or ""
+    if isinstance(content, str):
+        return content
+    return "".join(
+        block.get("text", "") for block in content if block.get("type") == "text"
+    )
+
+
+def answered_numbers(response: str) -> set[int]:
+    """Return the type numbers the AI answered: the keys set to true in a JSON
+    object, or the numbers in a JSON array."""
+    if answer := OBJECT_ANSWER.search(response):
+        try:
+            return {
+                int(number)
+                for number, found in json.loads(answer.group()).items()
+                if found is True
+            }
+        except ValueError:
+            pass
+    if answer := LIST_ANSWER.search(response):
+        return {int(number) for number in re.findall(r"\d+", answer.group())}
+    return set()
+
+
 @dataclass
 class Recognition:
     """What the AI was asked and answered, and the types it recognized."""
@@ -99,7 +128,7 @@ def _ask(dlp_settings, connection, prompt: str) -> tuple[str, str, bool]:
     except Exception as error:  # pylint: disable=broad-exception-caught
         logger.warning("The AI could not check a draft", exc_info=True)
         return "", f"{type(error).__name__}: {error}", False
-    response = completion.choices[0].message.content or ""
+    response = _content(completion)
     cache.set(cache_key, response, CACHE_TIMEOUT)
     return response, "", False
 
@@ -123,8 +152,7 @@ def recognize(dlp_settings, info_types, text: str) -> Recognition:
         )
     numbers = set()
     for response, _error, _cached in answers:
-        if answer := ANSWER.search(response):
-            numbers.update(int(number) for number in re.findall(r"\d+", answer.group()))
+        numbers |= answered_numbers(response)
     return Recognition(
         info_types=[
             info_type
@@ -177,7 +205,7 @@ def transcribe(dlp_settings, image: bytes) -> str:
                 ],
                 temperature=0,
             )
-            text = completion.choices[0].message.content or ""
+            text = _content(completion)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.warning("The AI could not read an image", exc_info=True)
             return ""
