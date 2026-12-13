@@ -8,6 +8,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- Archive mail imported from a folder other than the inbox, keeping the
+  folder as label; a copy in the inbox keeps the conversation there
+
+### Fixed
+
+- Merge labels and flags of an imported copy without a Message-ID from a
+  second folder
+
 ## [0.10.0] - 2026-09-29
 
 ### Added
